@@ -380,11 +380,9 @@ COPY ./run_pwn.sh /srv/app/run_pwn.sh
 
 RUN chmod 755 /srv/app/run_pwn.sh
 """
-        packages = ['bash', 'coreutils']
+        packages = ['bash', 'coreutils', 'util-linux']
         if alpine:
             packages.append('shadow')
-        else:
-            packages.append('util-linux')
         if launcher == 'xinetd':
             packages.append('xinetd')
         if enable_gdbserver:
