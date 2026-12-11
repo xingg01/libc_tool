@@ -1,6 +1,6 @@
 # libc_tool
 
-`libc_tool.py` 是个给 PWN / 本地调试用的脚本
+`libc_tool` 是个给 PWN / 本地调试用的工具
 
 - 给 ELF 找可能匹配的 `libc`
 - 从已有 `libc.so` 下载整套运行库
@@ -21,22 +21,22 @@
 检查：
 
 ```bash
-python3 libc_tool.py doctor
+python3 -m libctool doctor
 ```
 
 `doctor` 的 8 个网络探测并发执行（最多 3 个），每个探测有 20s 硬上限，
 整体耗时不再取决于最慢的主机。只想看本地环境、不联网时：
 
 ```bash
-LIBC_TOOL_DOCTOR_OFFLINE=1 python3 libc_tool.py doctor
+LIBC_TOOL_DOCTOR_OFFLINE=1 python3 -m libctool doctor
 ```
 
 ## 代码结构
 
-代码按 pwncli 的主命令-子命令架构拆分为包 `libctool/`，`libc_tool.py` 只保留入口：
+代码按 pwncli 的主命令-子命令架构拆分为包 `libctool/`，命令行入口是 `bin/libc_tool`：
 
 ```
-libc_tool.py            入口脚本，等价于 python3 -m libctool
+bin/libc_tool           命令行入口（也可用 python3 -m libctool）
 cpp/                    原生 core（C++23 模块，mcpp 构建）
     src/{cli,elf,index,packages,abi,digest,json}.cppm
 libctool/
@@ -66,7 +66,7 @@ libctool/
 
 ## 原生 Core（C++23 模块）
 
-`libc_tool.py` 仍是入口，`libc_tool_core` 是可选的原生加速后端，用
+`libc_tool_core` 是可选的原生加速后端，用
 [mcpp](https://github.com/mcpp-community/mcpp) 以 C++23 模块构建（`import std;`）。
 它承担四类纯计算工作：
 
@@ -115,14 +115,14 @@ xlings install mcpp -y
 Python 会按以下顺序查找 core：
 
 - 环境变量 `LIBC_TOOL_CORE`
-- `libc_tool.py` 同目录下的 `libc_tool_core`
+- 仓库根目录下的 `libc_tool_core`
 - `cpp/target/*/*/bin/libc_tool_core`（mcpp 输出）
 - `PATH` 中的 `libc_tool_core`
 
 查看是否启用：
 
 ```bash
-python3 libc_tool.py core-info
+python3 -m libctool core-info
 ```
 
 如果找不到原生 core，工具自动回退到纯 Python 实现，行为一致。
@@ -130,7 +130,7 @@ python3 libc_tool.py core-info
 重建索引时如果原生 core 可用，会优先走它：
 
 ```bash
-python3 libc_tool.py rebuild-index
+python3 -m libctool rebuild-index
 ```
 
 ## libc-database
@@ -198,7 +198,7 @@ export LIBC_TOOL_DOWNLOAD_TIMEOUT=300
 默认只显示前 20 个候选。查看所有子版本或取消数量限制：
 
 ```bash
-python3 libc_tool.py find --all-variants --candidate-limit 0 ./pwn
+python3 -m libctool find --all-variants --candidate-limit 0 ./pwn
 ```
 
 ## 常用命令
@@ -206,7 +206,7 @@ python3 libc_tool.py find --all-variants --candidate-limit 0 ./pwn
 查匹配：
 
 ```bash
-python3 libc_tool.py find ./pwn
+python3 -m libctool find ./pwn
 ```
 
 二级命令支持两种简写：
@@ -217,28 +217,28 @@ python3 libc_tool.py find ./pwn
 固定别名：
 
 ```bash
-python3 libc_tool.py f ./pwn
-python3 libc_tool.py dl ./libc.so
-python3 libc_tool.py pt -y ./pwn
-python3 libc_tool.py rs ./pwn
-python3 libc_tool.py do
-python3 libc_tool.py reb
-python3 libc_tool.py cc
-python3 libc_tool.py ci
+python3 -m libctool f ./pwn
+python3 -m libctool dl ./libc.so
+python3 -m libctool pt -y ./pwn
+python3 -m libctool rs ./pwn
+python3 -m libctool do
+python3 -m libctool reb
+python3 -m libctool cc
+python3 -m libctool ci
 ```
 
 唯一前缀示例：
 
 ```bash
-python3 libc_tool.py pat -y ./pwn
-python3 libc_tool.py cle
-python3 libc_tool.py cor
+python3 -m libctool pat -y ./pwn
+python3 -m libctool cle
+python3 -m libctool cor
 ```
 
 如果你只有一个 ELF，想自动选择推荐 libc 并继续后续下载流程，可以加 `-y`：
 
 ```bash
-python3 libc_tool.py download -y ./pwn
+python3 -m libctool download -y ./pwn
 ```
 
 在交互终端里，如果不加 `-y`，`libc_tool` 会自动启用基于 Python `prompt_toolkit` 的 TUI 选择器：
@@ -250,19 +250,19 @@ python3 libc_tool.py download -y ./pwn
 如果你更喜欢旧的编号输入模式，可以临时关闭：
 
 ```bash
-LIBC_TOOL_DISABLE_TUI=1 python3 libc_tool.py patch ./pwn
+LIBC_TOOL_DISABLE_TUI=1 python3 -m libctool patch ./pwn
 ```
 
 如果你只有一个 ELF，并且希望自动完成“匹配 libc -> 下载运行库 -> patch ELF”，可以直接：
 
 ```bash
-python3 libc_tool.py patch -y ./pwn
+python3 -m libctool patch -y ./pwn
 ```
 
 如果你希望直接为目标 ELF 起一个容器调试环境，并把题目目录和运行库目录映射到容器里，可以直接：
 
 ```bash
-python3 libc_tool.py docker -y ./pwn
+python3 -m libctool docker -y ./pwn
 ```
 
 默认行为：
@@ -280,26 +280,26 @@ python3 libc_tool.py docker -y ./pwn
 模板会影响生成的监听器和相关资产：默认 `ubuntu+socat` 使用 socat，`xinetd` 模板生成并复制 `ctf.xinetd`，`ynetd` 模板复制模板中的 `bin/ynetd`。例如：
 
 ```bash
-python3 libc_tool.py docker --template ubuntu+xinetd+chroot -y --generate-only ./pwn
-python3 libc_tool.py docker --template alpine+ynetd+chroot+patchelf2 -y --generate-only ./pwn
+python3 -m libctool docker --template ubuntu+xinetd+chroot -y --generate-only ./pwn
+python3 -m libctool docker --template alpine+ynetd+chroot+patchelf2 -y --generate-only ./pwn
 ```
 
 只生成部署文件、不立即启动容器：
 
 ```bash
-python3 libc_tool.py docker -y --generate-only ./pwn
+python3 -m libctool docker -y --generate-only ./pwn
 ```
 
 直接使用本地现成运行库目录：
 
 ```bash
-python3 libc_tool.py docker --dir ./libc_dir ./pwn
+python3 -m libctool docker --dir ./libc_dir ./pwn
 ```
 
 如果目标 ELF 同目录已经有题目提供的 `libc.so.6` 和 loader，可以让 Docker 优先使用这套本地运行库：
 
 ```bash
-python3 libc_tool.py docker --prefer-local -y ./pwn
+python3 -m libctool docker --prefer-local -y ./pwn
 ```
 
 `--prefer-local` 只会接受通过目标 ABI、loader 和依赖检查的本地运行库。未指定该选项时，自动模式仍按 ELF 信息从 libc 索引选择候选；如果发现可用的本地版本，会提示使用 `--prefer-local`。例如本地 libc 显示 `Ubuntu GLIBC 2.43`，而 ELF 推断目标环境为 `GLIBC 2.39`，两者分别表示“手头运行库版本”和“自动推断的目标环境”，不会被混为同一个候选。
@@ -311,23 +311,23 @@ python3 libc_tool.py docker --prefer-local -y ./pwn
 （约 300 MB），并把 `directory` / `set substitute-path` 写进生成的 `debug.gdb`：
 
 ```bash
-python3 libc_tool.py docker -y --src ./pwn
+python3 -m libctool docker -y --src ./pwn
 ```
 
 源码目录默认放在目标题目同目录的 `glibc-src`，也可以自己指定：
 
 ```bash
-python3 libc_tool.py docker -y --src --src-dir ./my-glibc-src ./pwn
+python3 -m libctool docker -y --src --src-dir ./my-glibc-src ./pwn
 ```
 
 同样能力也在 `download` 子命令上，适合只想先备好运行库和源码、稍后再起容器：
 
 ```bash
 # 下载运行库 + 源码
-python3 libc_tool.py download -y --src ./pwn
+python3 -m libctool download -y --src ./pwn
 
 # 只准备源码目录：不联网、不下载 libc
-python3 libc_tool.py download --src-dir ./glibc-src ./pwn
+python3 -m libctool download --src-dir ./glibc-src ./pwn
 ```
 
 两个子命令共用同一套实现（`core.download.resolve_source_dir`），`--src` / `--src-dir` /
@@ -336,13 +336,13 @@ python3 libc_tool.py download --src-dir ./glibc-src ./pwn
 已经有源码树时不重复下载，直接让 GDB 指向它：
 
 ```bash
-python3 libc_tool.py docker -y --src-dir /path/to/glibc-2.31 ./pwn
+python3 -m libctool docker -y --src-dir /path/to/glibc-2.31 ./pwn
 ```
 
 强制重新下载并解包：
 
 ```bash
-python3 libc_tool.py docker -y --src --src-force ./pwn
+python3 -m libctool docker -y --src --src-force ./pwn
 ```
 
 源码目录只用于宿主机上的 GDB，不会复制进 Docker 部署目录。生成完成时会打印可直接粘贴到
@@ -362,7 +362,7 @@ directory /path/to/glibc-src
 如果你需要容器内额外开启 `gdbserver` 远程调试端口：
 
 ```bash
-python3 libc_tool.py docker -y --gdbserver --gdb-port 1234 ./pwn
+python3 -m libctool docker -y --gdbserver --gdb-port 1234 ./pwn
 ```
 
 此时：
@@ -399,13 +399,13 @@ python3 libc_tool.py docker -y --gdbserver --gdb-port 1234 ./pwn
 停止并清理该 ELF 对应的容器环境和生成目录：
 
 ```bash
-python3 libc_tool.py docker --down ./pwn
+python3 -m libctool docker --down ./pwn
 ```
 
 如果你还希望把该 ELF 对应的 Docker 镜像也一起删除，可以使用：
 
 ```bash
-python3 libc_tool.py docker ./pwn --destroy
+python3 -m libctool docker ./pwn --destroy
 ```
 
 这会等价执行该部署目录下的：
@@ -419,7 +419,7 @@ docker compose down --rmi all --remove-orphans
 如果没有记住对应的 ELF 或部署目录，也可以直接：
 
 ```bash
-python3 libc_tool.py docker --destroy
+python3 -m libctool docker --destroy
 ```
 
 命令会列出由 `libc_tool` 创建的容器和未使用镜像，交互选择后再销毁。
@@ -448,7 +448,7 @@ bash tests/docker_smoke/run_smoke.sh
 直接下载某个 `libc` 的运行库：
 
 ```bash
-python3 libc_tool.py download ./libc.so
+python3 -m libctool download ./libc.so
 ```
 
 `download` 会尽量下载并合并未 strip 的 libc：先拿 `libc6` 包，再找对应的 `libc6-dbg` / `libc6-dbgsym` 或 debuginfod 符号。若最终输出目录中没有带 `.symtab` / `.debug_info` 的 libc，会返回失败，而不是静默接受 stripped libc。
@@ -458,7 +458,7 @@ Debian/Ubuntu `Packages` 索引中的 `SHA256` 和 `Size` 会随候选 URL 保�
 下载运行库并补程序依赖：
 
 ```bash
-python3 libc_tool.py download --elf ./pwn ./libc.so
+python3 -m libctool download --elf ./pwn ./libc.so
 ```
 
 如果目标 ELF 依赖 C++ 运行库，工具会从 ELF 的 version need 中提取并校验：
@@ -471,49 +471,49 @@ python3 libc_tool.py download --elf ./pwn ./libc.so
 补一个额外库：
 
 ```bash
-python3 libc_tool.py download --elf ./pwn --extra-needed libstdc++.so.6 ./libc.so
+python3 -m libctool download --elf ./pwn --extra-needed libstdc++.so.6 ./libc.so
 ```
 
 按包名补 Debian/Ubuntu 包：
 
 ```bash
-python3 libc_tool.py download --extra-package libseccomp2 ./libc.so
+python3 -m libctool download --extra-package libseccomp2 ./libc.so
 ```
 
 手动指定 soname 到包名映射：
 
 ```bash
-python3 libc_tool.py download --elf ./pwn --package-hint libssl.so.1.1=libssl1.1 ./libc.so
+python3 -m libctool download --elf ./pwn --package-hint libssl.so.1.1=libssl1.1 ./libc.so
 ```
 
 默认输出到输入文件同目录下的 `libc_dir`，也可以自己指定：
 
 ```bash
-python3 libc_tool.py download --output-dir ./my_libs --elf ./pwn ./libc.so
+python3 -m libctool download --output-dir ./my_libs --elf ./pwn ./libc.so
 ```
 
 下载完成后直接 patch 目标 ELF：
 
 ```bash
-python3 libc_tool.py patch ./pwn --libc ./libc.so
+python3 -m libctool patch ./pwn --libc ./libc.so
 ```
 
 如果你本地已经有准备好的 `libc_dir`，不想再下载 libc，可以直接 patch：
 
 ```bash
-python3 libc_tool.py patch --dir ./libc_dir ./pwn
+python3 -m libctool patch --dir ./libc_dir ./pwn
 ```
 
 如果你本地已经有 `libc.so.6`，并且它同目录下还有对应的 `ld-linux-x86-64.so.2` 以及目标 ELF 需要的其他运行库，也可以直接给 `--libc`，工具会优先尝试“本地直接 patch”，不够完整时才回退到下载流程：
 
 ```bash
-python3 libc_tool.py patch -y --libc ./libc.so.6 ./pwn
+python3 -m libctool patch -y --libc ./libc.so.6 ./pwn
 ```
 
 默认 patch 模式是 `rpath`。如果你确实需要把主程序的 `DT_NEEDED` 绑定到 `libc_dir` 内的绝对路径，可以显式改成：
 
 ```bash
-python3 libc_tool.py patch --libc ./libc.so --patch-mode replace-needed ./pwn
+python3 -m libctool patch --libc ./libc.so --patch-mode replace-needed ./pwn
 ```
 
 patch 时会：
@@ -526,25 +526,25 @@ patch 时会：
 只有明确指定下面的选项时才会原地修改运行库；此模式仍会创建运行库备份并由 `restore` 校验后回滚：
 
 ```bash
-python3 libc_tool.py patch ./pwn --dir ./libc_dir --in-place-runtime
+python3 -m libctool patch ./pwn --dir ./libc_dir --in-place-runtime
 ```
 
 恢复原始 ELF：
 
 ```bash
-python3 libc_tool.py restore ./pwn
+python3 -m libctool restore ./pwn
 ```
 
 重建 libc 索引缓存：
 
 ```bash
-python3 libc_tool.py rebuild-index
+python3 -m libctool rebuild-index
 ```
 
 清理缓存：
 
 ```bash
-python3 libc_tool.py clear-cache
+python3 -m libctool clear-cache
 ```
 
 `clear-cache` 只清理工具缓存，不删除题目目录里的 `libc_dir`。清理范围包括：

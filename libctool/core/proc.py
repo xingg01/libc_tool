@@ -86,8 +86,12 @@ def find_rust_core_binary():
         os.path.join(PROJECT_ROOT, 'cpp', 'target', '*', '*', 'bin', 'libc_tool_core'),
         os.path.join(os.getcwd(), 'cpp', 'target', '*', '*', 'bin', 'libc_tool_core'),
     ):
-        for match in sorted(glob.glob(pattern), reverse=True):
-            candidates.append(match)
+        # mcpp writes dev and release into sibling hash directories whose names
+        # say nothing about the profile, and a dev build is ~60x slower here.
+        # result.json states the profile, so rank on that rather than guessing.
+        matches = glob.glob(pattern)
+        matches.sort(key=_mcpp_release_first)
+        candidates.extend(matches)
     path_candidate = shutil.which('libc_tool_core')
     if path_candidate:
         candidates.append(path_candidate)
@@ -95,6 +99,20 @@ def find_rust_core_binary():
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+def _mcpp_release_first(core_path):
+    """Sort key for mcpp build directories: release before dev/unknown."""
+    build_dir = os.path.dirname(os.path.dirname(os.path.dirname(core_path)))
+    profile = ''
+    try:
+        with open(os.path.join(build_dir, 'result.json'), 'r', encoding='utf-8') as handle:
+            profile = str((json.load(handle).get('data') or {})
+                          .get('configuration', {}).get('profile', ''))
+    except (OSError, ValueError, AttributeError):
+        profile = ''
+    return (0 if profile == 'release' else 1, core_path)
+
 
 def inspect_elf_fast(elf_path):
     abs_path = os.path.abspath(elf_path)

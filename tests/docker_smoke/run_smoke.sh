@@ -31,6 +31,9 @@ require_cmd readelf
 require_cmd rg
 require_cmd python3
 
+# Invoke the tool as a module; pin the package root so this works from any cwd.
+export PYTHONPATH="$repo_root${PYTHONPATH:+:$PYTHONPATH}"
+
 challenge_dir="$workdir/challenge"
 runtime_dir="$workdir/libc_dir"
 plain_dir="$workdir/deploy_plain"
@@ -67,7 +70,7 @@ fi
 cp -L "$loader_path" "$runtime_dir/$(basename "$loader_path")"
 cp -L "$libc_path" "$runtime_dir/libc.so.6"
 
-python3 "$repo_root/libc_tool.py" docker \
+python3 -m libctool docker \
     --dir "$runtime_dir" \
     --deploy-dir "$plain_dir" \
     --port "$plain_port" \
@@ -136,7 +139,7 @@ if rg -n 'gdbserver' "$plain_dir/Dockerfile" >/dev/null; then
     exit 1
 fi
 
-python3 "$repo_root/libc_tool.py" docker \
+python3 -m libctool docker \
     -y \
     --dir "$runtime_dir" \
     --deploy-dir "$quiet_dir" \
@@ -156,7 +159,7 @@ if rg -n '使用 --yes|自动选择推荐 libc|自动确认唯一匹配|检测�
     exit 1
 fi
 
-python3 "$repo_root/libc_tool.py" docker \
+python3 -m libctool docker \
     --dir "$runtime_dir" \
     --deploy-dir "$gdb_dir" \
     --port "$gdb_service_port" \
@@ -243,7 +246,7 @@ if rg -n -- '--library-path|ld-linux' "$gdb_dir/run_challenge.sh" >/dev/null; th
     exit 1
 fi
 
-python3 "$repo_root/libc_tool.py" docker \
+python3 -m libctool docker \
     --dir "$runtime_dir" \
     --deploy-dir "$xinetd_dir" \
     --template ubuntu+xinetd+chroot \
@@ -256,7 +259,7 @@ python3 "$repo_root/libc_tool.py" docker \
 rg -n 'CMD xinetd -f /etc/ctf\.xinetd' "$xinetd_dir/Dockerfile" >/dev/null
 rg -n 'COPY ./ctf\.xinetd /etc/ctf\.xinetd' "$xinetd_dir/Dockerfile" >/dev/null
 
-python3 "$repo_root/libc_tool.py" docker \
+python3 -m libctool docker \
     --dir "$runtime_dir" \
     --deploy-dir "$ynetd_dir" \
     --template alpine+ynetd+chroot+patchelf2 \

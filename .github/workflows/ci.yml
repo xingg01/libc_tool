@@ -23,12 +23,12 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python3 -m compileall -q libctool libc_tool.py
+          python3 -m compileall -q libctool bin/libc_tool
           python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: CLI smoke checks
         run: |
-          python3 libc_tool.py --help
-          python3 libc_tool.py core-info
+          python3 -m libctool --help
+          python3 -m libctool core-info
 
   docker-smoke:
     runs-on: ubuntu-latest

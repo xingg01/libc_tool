@@ -1,6 +1,6 @@
 # docker_smoke
 
-This directory provides a local smoke test for the `libc_tool.py docker`
+This directory provides a local smoke test for the `libc_tool docker`
 subcommand.
 
 ## What it checks
