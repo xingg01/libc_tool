@@ -37,6 +37,83 @@ python3 -m libctool <command>
 ./bin/libc_tool <command>
 ```
 
+### 一键安装（含 libc-database）
+
+源码树里提供 `install.sh`，一条命令装完系统工具、Python 包和 libc-database：
+
+```bash
+bash install.sh
+```
+
+它会做这些事：
+
+- 用系统包管理器装 `readelf`、`patchelf`、`eu-unstrip`、`wget`、`perl`、`zstd`
+- 在 `~/.local/share/libc-tool/venv` 建 venv 并安装本包（含 `zstandard` extra）
+- 把入口软链到 `~/.local/bin/libc-tool`
+- 装好 libc-database（见下）
+
+原生 core 默认不构建。想同时构建 C++23 core：
+
+```bash
+bash install.sh --with-core
+```
+
+`--with-core` 走 mcpp 构建，需要网络和编译器，耗时更长。
+
+libc-database **默认就会安装**：从 `https://github.com/niklasb/libc-database`
+经 `https://gh-proxy.com/` 代理克隆到 `~/CtfTools/libc-database`，然后执行
+`./get ubuntu` 同步 libc。`get ubuntu` 本身会刷几百行日志，安装脚本会把它
+的详细输出重定向到 `~/.cache/libctool/dbsync.log`，终端只显示一个进度条，
+失败时再回看日志。
+
+常用开关：
+
+```bash
+bash install.sh --without-db                 # 不装 libc-database
+bash install.sh --no-db-proxy                # 直连 GitHub，不走 gh-proxy
+bash install.sh --db-proxy https://gh-proxy.com/   # 换一个 GitHub 代理
+bash install.sh --db-categories "ubuntu kali"      # 换同步的发行版分类
+bash install.sh --db ~/CtfTools/libc-database/db   # 指定数据库路径
+bash install.sh --skip-system-deps           # 不调用包管理器
+bash install.sh --venv ~/venvs/libc-tool     # 换 venv 位置
+bash install.sh --system                     # 装进当前解释器，不建 venv
+bash install.sh --prefix ~/.local            # 命令行入口软链位置
+bash install.sh --no-zstd                    # 不装 zstandard
+bash install.sh --rebuild-index              # 装完重建 libc 索引
+```
+
+在 Arch 上，脚本会把 `/etc/pacman.conf` 的 `ParallelDownloads` 改成 `1`，并给
+`pacman` 加 `--disable-download-timeout`，避免慢速或代理网络下大包下载超时。
+
+## 容器测试
+
+`tests/container/run_matrix.sh` 在多个发行版的容器里跑一遍安装脚本，再验证装出来的东西：
+
+```bash
+bash tests/container/run_matrix.sh
+```
+
+默认镜像：
+
+- `ubuntu:26.04`、`ubuntu:24.04`
+- `debian:latest`
+- `fedora:latest`
+- `archlinux:latest`
+- `kalilinux/kali-rolling`
+
+参数：
+
+```bash
+bash tests/container/run_matrix.sh --with-core   # 顺带构建原生 core
+bash tests/container/run_matrix.sh --with-db     # 顺带跑 libc-database 同步
+bash tests/container/run_matrix.sh --keep        # 保留容器以便排查
+bash tests/container/run_matrix.sh --jobs 4      # 并发跑 4 个镜像
+bash tests/container/run_matrix.sh --list        # 只打印默认镜像列表
+```
+
+每个镜像里都会执行安装脚本，然后检查 `--help`、离线 doctor（`LIBC_TOOL_DOCTOR_OFFLINE=1`）、
+core 状态、用镜像自带 libc 建一个迷你 libc 数据库后跑 `find`，以及 `docker --generate-only`。
+
 ## 依赖
 
 - Python 3

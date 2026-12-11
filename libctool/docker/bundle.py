@@ -116,7 +116,15 @@ def copy_portable_tree(source_dir, target_dir, exclude_paths=None):
 
     reset_generated_path(target_dir)
     os.makedirs(os.path.dirname(target_dir), exist_ok=True)
-    shutil.copytree(source_dir, target_dir, ignore=ignore)
+    # symlinks=True: a challenge directory can legitimately contain a link
+    # whose target is not on this host (alternatives, generated toolchains).
+    # Dereferencing made copytree raise shutil.Error for the whole run.
+    shutil.copytree(
+        source_dir,
+        target_dir,
+        ignore=ignore,
+        symlinks=True,
+    )
 
 def docker_challenge_exclude_paths(challenge_dir, runtime_dir, deploy_dir):
     challenge_dir = os.path.abspath(challenge_dir)

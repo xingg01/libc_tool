@@ -662,6 +662,28 @@ class LibcToolTest(unittest.TestCase):
                 os.path.basename(deploy_dir),
             )))
 
+    def test_copy_portable_tree_keeps_dangling_symlinks(self):
+        # Real challenge dirs carry links that dangle on the build host (tools
+        # named by alternatives); dereferencing aborted the whole bundle copy.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source_dir = os.path.join(temp_dir, 'challenge')
+            target_dir = os.path.join(temp_dir, 'bundle')
+            os.makedirs(source_dir)
+            with open(os.path.join(source_dir, 'pwn'), 'wb') as file_obj:
+                file_obj.write(b'\x7fELF')
+            os.symlink('/nonexistent/toolchain/clang', os.path.join(source_dir, 'clang'))
+            os.symlink('pwn', os.path.join(source_dir, 'pwn-link'))
+
+            libc_tool.copy_portable_tree(source_dir, target_dir)
+
+            self.assertTrue(os.path.isfile(os.path.join(target_dir, 'pwn')))
+            self.assertTrue(os.path.islink(os.path.join(target_dir, 'clang')))
+            self.assertTrue(os.path.islink(os.path.join(target_dir, 'pwn-link')))
+            self.assertEqual(
+                os.readlink(os.path.join(target_dir, 'clang')),
+                '/nonexistent/toolchain/clang',
+            )
+
     def test_library_scan_ignores_generated_docker_directories(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             direct_libc = os.path.join(temp_dir, 'libc.so.6')

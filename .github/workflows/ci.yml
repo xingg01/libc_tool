@@ -29,6 +29,12 @@ jobs:
         run: |
           python3 -m libctool --help
           python3 -m libctool core-info
+      - name: Installer scripts are valid
+        run: |
+          bash -n install.sh
+          bash -n tests/container/run_matrix.sh
+          bash -n tests/container/container_check.sh
+          python3 -m libctool.core.dbsync --help
       - name: Templates are in sync with deploy_pwn_template
         run: python3 tools/sync_templates.py --check
       - name: Wheel builds and installs

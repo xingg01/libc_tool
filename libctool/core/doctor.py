@@ -141,7 +141,8 @@ def run_doctor():
     # run a few concurrently so one dead host costs one timeout, not eight.
     # Concurrency is capped at 3 because higher fan-out causes resolver
     # contention that turns fast hosts into false negatives.
-    if os.environ.get('LIBC_TOOL_DOCTOR_OFFLINE'):
+    offline = bool(os.environ.get('LIBC_TOOL_DOCTOR_OFFLINE'))
+    if offline:
         probe_results = {
             name: (False, 'skipped (LIBC_TOOL_DOCTOR_OFFLINE)')
             for name, _host, _port, _required in network_checks
@@ -157,6 +158,10 @@ def run_doctor():
             }
     for name, _host, _port, required in network_checks:
         ok, detail = probe_results[name]
+        # Explicitly asked to stay offline: an unprobed host is not a failure,
+        # otherwise the offline doctor can never pass.
+        if offline:
+            required = False
         append_doctor_check(
             checks,
             name,
