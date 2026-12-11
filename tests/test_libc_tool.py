@@ -411,6 +411,77 @@ class LibcToolTest(unittest.TestCase):
                 else:
                     os.environ['LIBC_TOOL_CACHE_DIR'] = old_cache
 
+    def test_parse_address_accepts_common_leak_shapes(self):
+        parse = libc_tool.parse_address
+        value = 0x7f5e2c48eb40
+        self.assertEqual(parse(hex(value)), value)
+        self.assertEqual(parse(hex(value).encode()), value)
+        self.assertEqual(parse(value.to_bytes(8, 'little')), value)
+        self.assertEqual(parse(value), value)
+        self.assertEqual(parse(b'leak: 0x7f5e2c48eb40\n'), value)
+        with self.assertRaises(ValueError):
+            parse(b'not-an-address')
+
+    def test_leakreader_resolves_without_tube(self):
+        index = libc_tool.load_index_cache()
+        if not index:
+            self.skipTest('libc-database index is not built')
+        entry = next(
+            (item for item in index['entries']
+             if (item.get('id') or '').startswith('libc6_2.43-2ubuntu2_amd64')),
+            None,
+        )
+        if not entry:
+            self.skipTest('expected libc not in database')
+        table = libc_tool.load_symbol_table(entry['path'])
+        base = 0x7f5e2c400000
+        reader = libc_tool.LeakReader(arch='amd64')
+        reader.leaked(puts=base + table['puts'], system=base + table['system'])
+        self.assertEqual(reader.base(), base)
+        self.assertEqual(reader.system(), base + table['system'])
+        self.assertEqual(reader.bin_sh(), base + table['str_bin_sh'])
+
+    def test_leakreader_reads_from_tube(self):
+        class FakeTube:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+                self.sent = []
+
+            def recvuntil(self, token, **kwargs):
+                return token
+
+            def recvline(self, **kwargs):
+                return self.chunks.pop(0)
+
+            def recvn(self, size, **kwargs):
+                return self.chunks.pop(0)
+
+            def sendline(self, data):
+                self.sent.append(data)
+
+        index = libc_tool.load_index_cache()
+        if not index:
+            self.skipTest('libc-database index is not built')
+        entry = next(
+            (item for item in index['entries']
+             if (item.get('id') or '').startswith('libc6_2.43-2ubuntu2_amd64')),
+            None,
+        )
+        if not entry:
+            self.skipTest('expected libc not in database')
+        table = libc_tool.load_symbol_table(entry['path'])
+        base = 0x7f5e2c400000
+
+        tube = FakeTube([
+            hex(base + table['puts']).encode() + b'\n',
+            (base + table['system']).to_bytes(8, 'little'),
+        ])
+        reader = libc_tool.LeakReader(tube, arch='amd64')
+        reader.leak('puts', until=b'puts: ')
+        reader.leak('system', line=False, size=8)
+        self.assertEqual(reader.base(), base)
+        self.assertEqual(reader.system(), base + table['system'])
+
     def test_libcsearcher_identifies_from_leaked_address(self):
         index = libc_tool.load_index_cache()
         if not index:

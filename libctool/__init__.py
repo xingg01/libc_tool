@@ -151,6 +151,12 @@ from .core.libcsearch import (  # noqa: F401
     find_libc,
     search_libc,
 )
+from .core.libctube import (  # noqa: F401
+    parse_address,
+    read_leak,
+    LeakReader,
+    leak_and_identify,
+)
 from .core.match import (  # noqa: F401
     find_by_sha1,
     find_by_build_id_cached,
@@ -591,6 +597,10 @@ __all__ = [
     'LibcSearcher',
     'find_libc',
     'search_libc',
+    'parse_address',
+    'read_leak',
+    'LeakReader',
+    'leak_and_identify',
     'find_by_sha1',
     'find_by_build_id_cached',
     'find_by_version_cached',

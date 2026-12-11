@@ -566,6 +566,53 @@ matches = LibcSearcher.from_leaks(puts=leaked).confirm(system=leaked_system)
 `candidates(limit=...)`（候选列表）、`confirm`（追加条件）、`distinguish`（按单个符号验证）都只读本地索引，
 不产生任何网络请求。
 
+### 直接接 pwntools 的 tube
+
+`LeakReader` 可以直接从 tube 读泄露地址，省掉手写 `recvuntil` + `int()`：
+
+```python
+from pwn import *
+from libctool import LeakReader
+
+io = process('./pwn')
+reader = LeakReader(io, arch='amd64')
+reader.leak('puts', until=b'puts: ')      # recvuntil(b'puts: ') 再 recvline
+reader.leak('system', until=b'system: ')
+
+print(hex(reader.base()))     # libc 基址
+print(hex(reader.system()))   # system 的运行时地址
+print(hex(reader.bin_sh()))   # "/bin/sh" 的运行时地址
+
+io.sendline(p64(reader.system()))
+```
+
+也可以显式传入地址（不需要 tube），或一次传入多个：
+
+```python
+reader = LeakReader(arch='amd64').leaked(puts=0x7f5e2c48eb40, system=0x7f5e2c45c560)
+libc = reader.identify()
+base = reader.base()
+```
+
+读取形态：
+
+| 写法 | 行为 |
+|---|---|
+| `leak('puts')` | 直接 `recvline` 并从文本里提取地址 |
+| `leak('puts', until=b'puts: ')` | 先 `recvuntil`，再 `recvline` |
+| `leak('puts', line=False, size=8)` | 读 8 个原始字节，按小端解析（`p64` 输出） |
+| `leak('puts', 0x7f...)` | 直接用给定地址，不读 tube |
+
+一次性收集多个符号：
+
+```python
+from libctool import leak_and_identify
+libc = leak_and_identify(io, [('puts', b'puts: '), ('system', b'system: ')], arch='amd64')
+```
+
+没有安装 pwntools 时，`LeakReader` 仍可用，只是不能从 tube 读取，必须显式传地址。
+识别结果按当前泄露集合缓存，`base()` / `system()` / `bin_sh()` 只搜索一次。
+
 ## 仓库索引缓存
 
 `Packages.gz` 这类仓库索引响应会缓存在本地，避免同一次操作里跨多个 pocket /
