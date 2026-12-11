@@ -19,7 +19,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python3 -c "compile(open('libc_tool.py', encoding='utf-8').read(), 'libc_tool.py', 'exec')"
+          python3 -m compileall -q libctool libc_tool.py
           python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: CLI smoke checks
         run: |

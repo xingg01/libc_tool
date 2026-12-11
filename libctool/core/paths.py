@@ -1,0 +1,81 @@
+"""libctool: core / paths."""
+
+import os
+
+from ..compat import text
+
+
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+def configured_path(env_name, default_path):
+    value = os.environ.get(env_name)
+    if value:
+        return os.path.abspath(os.path.expanduser(value))
+    return os.path.abspath(os.path.expanduser(default_path))
+
+def discover_libc_database_path():
+    configured = os.environ.get('LIBC_TOOL_DB_PATH')
+    if configured:
+        return configured_path('LIBC_TOOL_DB_PATH', configured)
+    candidates = [
+        os.path.join(PROJECT_ROOT, '..', 'libc-database', 'db'),
+        os.path.expanduser('~/CtfTools/libc-database/db'),
+    ]
+    for candidate in candidates:
+        if os.path.isdir(candidate):
+            return os.path.abspath(candidate)
+    return os.path.abspath(os.path.expanduser('~/CtfTools/libc-database/db'))
+
+LIBC_DB_PATH = discover_libc_database_path()
+
+LIBC_INDEX_CACHE = configured_path(
+    'LIBC_TOOL_INDEX_CACHE',
+    os.path.join(LIBC_DB_PATH, '.index_cache.json'),
+)
+
+DOCKER_TEMPLATE_ROOT = configured_path(
+    'LIBC_TOOL_TEMPLATE_ROOT',
+    os.path.expanduser('~/CTF/deploy_pwn_template'),
+)
+
+LOCAL_DOCKER_TEMPLATE_ROOT = os.path.join(PROJECT_ROOT, 'deploy_pwn_template')
+
+DOCKER_BUNDLE_DIRNAME = 'bundle'
+
+DOCKER_BUNDLE_CHALLENGE_DIRNAME = 'challenge'
+
+DOCKER_BUNDLE_RUNTIME_DIRNAME = 'runtime'
+
+CACHE_SCHEMA_VERSION = 6
+
+INDEX_BUILD_MAX_WORKERS = 8
+
+FILE_ANALYSIS_CACHE = {}
+
+ELF_FAST_INFO_CACHE = {}
+
+PACKAGE_METADATA_CACHE = {}
+
+PACKAGE_CACHE_MARKER = '.libc_tool_complete.json'
+
+PATCH_BACKUP_SUFFIX = '.bak'
+
+PATCH_MANIFEST_SUFFIX = '.libc_tool.patch.json'
+
+PATCH_RUNTIME_SUFFIX = '.libc_tool_patched'
+
+PATCH_RUNTIME_BACKUP_SUFFIX = '.libc_tool_runtime_backup'
+
+PATCH_SCHEMA_VERSION = 2
+
+DOCKER_MANAGED_LABEL = 'libc_tool.managed'
+
+DOCKER_MANAGED_CONTAINER_PREFIX = 'libc-tool-'
+
+DOCKER_MANAGED_IMAGE_PREFIX = 'libc_tool_docker_'
+
+DOCKER_DEPLOY_MARKER = '.libc_tool_deploy.json'
+
+def normalize_portable_relpath(path):
+    text = str(path or '').strip().replace('\\', '/')
+    return text.strip('/')

@@ -24,6 +24,44 @@
 python3 libc_tool.py doctor
 ```
 
+`doctor` 的 8 个网络探测并发执行（最多 3 个），每个探测有 20s 硬上限，
+整体耗时不再取决于最慢的主机。只想看本地环境、不联网时：
+
+```bash
+LIBC_TOOL_DOCTOR_OFFLINE=1 python3 libc_tool.py doctor
+```
+
+## 代码结构
+
+代码按 pwncli 的主命令-子命令架构拆分为包 `libctool/`，`libc_tool.py` 只保留入口：
+
+```
+libc_tool.py            入口脚本，等价于 python3 -m libctool
+libctool/
+    compat.py           pwntools 桥接（未安装 pwntools 时提供降级实现）
+    cli.py              主命令解析、前缀补全、子命令分发
+    commands/           每个子命令一个模块
+        cmd_find.py         find
+        cmd_download.py     download
+        cmd_patch.py        patch
+        cmd_docker.py       docker（含 --down/--destroy）
+        cmd_restore.py      restore
+        cmd_doctor.py       doctor
+        cmd_rebuild_index.py / cmd_clear_cache.py / cmd_core_info.py
+    core/               无副作用的逻辑层
+        paths tables version elf abi soname distro repo index match
+        runtime download patch cache proc output doctor
+    ui/                 终端交互层
+        args selector libc_select
+    docker/             部署层
+        template labels render bundle cli ports select
+```
+
+新增子命令：在 `libctool/commands/` 下加 `cmd_<name>.py`，定义 `run_<name>_command(args, parser)`，
+再在 `libctool/cli.py` 的 `build_cli_parser()` 里注册即可；命令别名和唯一前缀补全由 `cli.py` 统一处理。
+
+包对外重新导出全部公共接口，`import libctool` 的命名空间与拆分前的单文件模块一致。
+
 ## Rust Core
 
 `libc_tool.py` 仍是入口，Rust core 是可选加速后端。当前迁移到 Rust 的路径：
@@ -103,9 +141,19 @@ export LIBC_TOOL_TEMPLATE_ROOT=/path/to/deploy_pwn_template
 
 所有路径会在读取时转换为绝对路径。
 
+下载主链路（`libc.rip` / 仓库）有整体超时保护，默认 120s，超时后自动回退到
+Ubuntu/Debian 仓库索引：
+
+```bash
+export LIBC_TOOL_DOWNLOAD_TIMEOUT=300
+```
+
 ## 匹配排序
 
-查 ELF 时会综合多种信号排序候选 libc：
+查 ELF 时会综合多种信号排序候选 libc。目标 GLIBC 优先取编译环境推断值
+（`.comment` 里的 GCC 版本），因为它代表“二进制实际运行的那套 glibc”；
+`GLIBC_x.y` 符号版本只作为下限，低于该下限的 libc 会在排序前直接被排除，
+因为它在运行时一定缺符号。
 
 - hash / build-id / 符号地址
 - 目标架构
