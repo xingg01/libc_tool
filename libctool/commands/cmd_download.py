@@ -4,7 +4,11 @@ import os
 import sys
 
 from ..compat import log
-from ..core.download import download_and_setup_libc
+from ..core.download import (
+    download_and_setup_libc,
+    gdb_source_commands,
+    resolve_source_dir,
+)
 from ..core.elf import (
     is_elf_file,
     is_libc_family_name,
@@ -12,6 +16,7 @@ from ..core.elf import (
 from ..core.output import (
     die,
     stderr_path,
+    stdout_style,
 )
 from ..core.runtime import (
     get_download_target_dir,
@@ -28,7 +33,19 @@ from ..ui.args import (
 from ..ui.libc_select import choose_libc_candidate_for_elf
 
 
+def _report_source_dir(source_dir):
+    if not os.path.isdir(source_dir):
+        die(f"源码目录不存在: {stderr_path(source_dir)}")
+    log.info(f"glibc 源码目录: {stderr_path(source_dir)}")
+    for command in gdb_source_commands(source_dir):
+        print(stdout_style(command, 'bold', 'green'))
+
+
 def run_download_command(args, parser):
+    if args.src_dir and not args.src:
+        # Point GDB at an existing tree; nothing to download.
+        _report_source_dir(args.src_dir)
+        return
     ensure_pwntools_loaded()
     validate_candidate_limit(args, parser)
     extra_needed, extra_packages, package_hints = normalize_cli_dependency_options(args, parser)
@@ -75,3 +92,18 @@ def run_download_command(args, parser):
         sys.exit(1)
     if quiet_yes:
         log.success(f"libc 已就绪: {stderr_path(prepared_dir)}")
+
+    # Optional glibc source tree for source-level debugging.
+    if args.src or args.src_dir:
+        source_dir = resolve_source_dir(
+            reference_elf or input_file,
+            libc_path=libc_path,
+            runtime_dir=prepared_dir,
+            source_dir=args.src_dir,
+            enable_download=args.src,
+            force=args.src_force,
+        )
+        if source_dir:
+            log.info(f"glibc 源码目录: {stderr_path(source_dir)}")
+            for command in gdb_source_commands(source_dir):
+                print(stdout_style(command, 'bold', 'green'))

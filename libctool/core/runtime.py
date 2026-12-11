@@ -15,7 +15,7 @@ from ..compat import (
     libcdb,
     log,
 )
-from .cache import ensure_pwntools_cache_dir
+from .cache import ensure_pwntools_cache_dir, fetch_url_cached
 from .elf import (
     elf_has_debug_symbols,
     elf_has_dynamic_section,
@@ -402,7 +402,9 @@ def download_and_extract_deb_package(package_url, cache_key):
     shutil.rmtree(cache_dir, ignore_errors=True)
     os.makedirs(cache_dir, exist_ok=True)
     try:
-        package_data = libcdb.wget(package_url, timeout=20)
+        # Package bodies are large and already cached as extracted trees;
+        # fetch quietly (allow_cache=False) to avoid pwntools' progress bar.
+        package_data = fetch_url_cached(package_url, timeout=20, allow_cache=False)
         if not package_data:
             return None
         package_size = len(package_data)
@@ -594,3 +596,69 @@ def try_unstrip_libc_tree(libc_dir):
                 except OSError:
                     pass
     return None
+
+
+def extract_glibc_source_tree(source_deb_dir, dest_dir, emit=None):
+    """Extract ``usr/src/glibc/glibc-<x.y>.tar.xz`` from an extracted
+    glibc-source package and unpack it into ``dest_dir``.
+
+    Only ``usr/src/glibc`` is kept: the package also carries documentation that
+    would otherwise be copied into deployment bundles.  The inner tarball root
+    (``glibc-2.43``) is stripped so ``dest_dir`` is the source root that GDB's
+    ``directory`` command should point at.
+    """
+    glibc_source_dir = os.path.join(source_deb_dir, 'usr', 'src', 'glibc')
+    if not os.path.isdir(glibc_source_dir):
+        raise RuntimeError(f"源码包中缺少 usr/src/glibc: {source_deb_dir}")
+    tarballs = sorted(
+        name for name in os.listdir(glibc_source_dir)
+        if name.startswith('glibc-') and name.endswith('.tar.xz')
+    )
+    if not tarballs:
+        raise RuntimeError(f"源码包中没有 glibc 源码 tar.xz: {glibc_source_dir}")
+    tarball = os.path.join(glibc_source_dir, tarballs[0])
+
+    if emit:
+        emit(f"解包 glibc 源码: {os.path.basename(tarball)}")
+
+    os.makedirs(dest_dir, exist_ok=True)
+    with tarfile.open(tarball, mode='r:xz') as tar_obj:
+        members = tar_obj.getmembers()
+        # strip the leading `glibc-<ver>/` component so dest_dir is the root
+        strip_prefix = None
+        for member in members:
+            first = member.name.split('/', 1)[0]
+            if first:
+                strip_prefix = first
+                break
+        if not strip_prefix:
+            raise RuntimeError(f"源码 tar 结构异常: {tarball}")
+        rewritten = []
+        for member in members:
+            parts = member.name.split('/', 1)
+            if len(parts) == 1:
+                continue  # the root dir itself
+            member.name = parts[1]
+            if member.issym() or member.islnk():
+                link_parts = (member.linkname or '').split('/', 1)
+                if len(link_parts) > 1:
+                    member.linkname = link_parts[1]
+            rewritten.append(member)
+        safe_extract_tar_rewritten(tar_obj, dest_dir, rewritten)
+    return dest_dir
+
+
+def safe_extract_tar_rewritten(tar_obj, dest_dir, members):
+    """safe_extract_tar for members whose names were already rewritten."""
+    dest_root = os.path.abspath(dest_dir)
+    os.makedirs(dest_root, exist_ok=True)
+    checked = []
+    for member in members:
+        if member.isdev() or member.isfifo():
+            raise ValueError(f"archive contains unsupported special file: {member.name}")
+        safe_member_target_path(dest_root, member.name)
+        checked.append(sanitize_tar_link_member(member, dest_root))
+    try:
+        tar_obj.extractall(dest_dir, members=checked, filter='fully_trusted')
+    except TypeError:
+        tar_obj.extractall(dest_dir, members=checked)

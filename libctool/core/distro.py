@@ -24,6 +24,28 @@ from .version import (
 )
 
 
+def get_glibc_release_from_libc(libc_path):
+    """Upstream glibc release of this libc binary, e.g. "2.43".
+
+    Comes from the binary's own version string, so it is independent of which
+    distro package shipped it.
+    """
+    strings_output = cached_file_analysis(libc_path).get('strings', '')
+    match = re.search(
+        r'GNU C Library[^\n]*?release version (\d+\.\d+)',
+        strings_output,
+    )
+    if match:
+        return match.group(1)
+    match = re.search(r'glibc (\d+\.\d+)', strings_output)
+    if match:
+        return match.group(1)
+    match = re.search(r'\bGLIBC_(\d+\.\d+)\b', strings_output)
+    if match:
+        return match.group(1)
+    return None
+
+
 def get_ubuntu_glibc_package_version(libc_path):
     strings_output = cached_file_analysis(libc_path).get('strings', '')
     match = re.search(r"GNU C Library \(Ubuntu E?GLIBC ([^)]+)\)", strings_output)

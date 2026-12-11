@@ -37,6 +37,7 @@ from .elf import (
     is_shared_object_artifact,
 )
 from .output import (
+    die,
     stderr_hash,
     stderr_name,
     stderr_number,
@@ -49,6 +50,7 @@ from .proc import (
     call_with_timeout,
 )
 from .repo import (
+    find_libc_source_package_url,
     find_local_libc_database_url,
     find_matching_debian_libc_package_url,
     find_matching_ubuntu_libc_package_url,
@@ -59,6 +61,7 @@ from .repo import (
 )
 from .runtime import (
     copy_runtime_libc,
+    extract_glibc_source_tree,
     copy_shared_object_artifacts,
     download_and_extract_deb_package,
     download_and_extract_libc_package_with_debug,
@@ -457,3 +460,87 @@ def download_and_setup_libc(libc_path, elf_path=None, target_dir=None, extra_nee
                 break
 
     return target_dir
+
+
+def download_libc_source(libc_path, dest_dir, force=False):
+    """Fetch the glibc-source package matching ``libc_path`` and unpack the
+    source tree into ``dest_dir``.
+
+    Returns ``dest_dir`` on success, ``None`` on failure.  Kept opt-in: the
+    source tarball is ~22 MB and the unpacked tree ~300 MB.
+    """
+    dest_dir = os.path.abspath(dest_dir)
+    if os.path.isdir(dest_dir) and os.listdir(dest_dir) and not force:
+        log.info(f"源码目录已存在，跳过下载: {stderr_path(dest_dir)}")
+        return dest_dir
+
+    package_url = find_libc_source_package_url(libc_path)
+    if not package_url:
+        return None
+    log.info(f"glibc 源码包: {stderr_path(package_url)}")
+
+    cache_key = hashlib.sha256(f'source:{package_url}'.encode()).hexdigest()[:16]
+    extracted_dir = download_and_extract_deb_package(package_url, cache_key)
+    if not extracted_dir:
+        log.failure(f"glibc 源码包下载失败: {stderr_path(package_url)}")
+        return None
+
+    try:
+        if force and os.path.isdir(dest_dir):
+            import shutil
+            shutil.rmtree(dest_dir)
+        extract_glibc_source_tree(extracted_dir, dest_dir, emit=log.info)
+    except Exception as e:
+        log.failure(f"glibc 源码解包失败: {e}")
+        return None
+    log.success(f"glibc 源码已就绪: {stderr_path(dest_dir)}")
+    return dest_dir
+
+
+def gdb_source_commands(source_dir, substitute_from=None):
+    """The GDB commands that make ``source_dir`` usable for source debugging.
+
+    Printed for the user and consumed by the generated debug.gdb, so both stay
+    in sync from one definition.
+    """
+    source_dir = os.path.abspath(source_dir)
+    commands = [f'directory {source_dir}']
+    if substitute_from:
+        commands.append(f'set substitute-path {substitute_from} {source_dir}')
+    return commands
+
+
+def resolve_source_dir(
+    target_elf,
+    libc_path=None,
+    runtime_dir=None,
+    source_dir=None,
+    enable_download=False,
+    force=False,
+):
+    """Resolve a glibc source tree for source-level debugging.
+
+    ``source_dir`` given      -> use it as-is (must exist)
+    ``enable_download``       -> fetch the matching glibc-source package into
+                                 ``source_dir`` or ``<elf dir>/glibc-src``
+    neither                   -> return None (feature off)
+
+    Returns the source root, or None when the feature is off or unavailable.
+    """
+    if not enable_download and not source_dir:
+        return None
+    if source_dir:
+        resolved = os.path.abspath(source_dir)
+        if not os.path.isdir(resolved):
+            die(f"源码目录不存在: {stderr_path(resolved)}")
+        log.info(f"使用已有 glibc 源码目录: {stderr_path(resolved)}")
+        return resolved
+
+    base = os.path.dirname(os.path.abspath(target_elf)) if target_elf else os.getcwd()
+    destination = os.path.join(base, 'glibc-src')
+    candidate = libc_path
+    if not candidate and runtime_dir:
+        candidate = os.path.join(runtime_dir, 'libc.so.6')
+    if not candidate or not os.path.isfile(candidate):
+        die(f"下载源码需要可用的 libc: {stderr_path(candidate or '<none>')}")
+    return download_libc_source(candidate, destination, force=force)

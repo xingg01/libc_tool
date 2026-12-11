@@ -6,10 +6,15 @@ import sys
 from ..compat import log
 from ..core.output import (
     die,
+    stdout_style,
     stderr_choice,
     stderr_hint,
     stderr_number,
     stderr_path,
+)
+from ..core.download import (
+    gdb_source_commands,
+    resolve_source_dir,
 )
 from ..docker.bundle import (
     generate_docker_bundle,
@@ -157,6 +162,14 @@ def run_docker_command(args, parser):
             package_hints,
         )
     challenge_dir = os.path.abspath(args.challenge_dir) if args.challenge_dir else os.path.dirname(target_elf)
+    source_dir = resolve_source_dir(
+        target_elf,
+        libc_path=_libc_path,
+        runtime_dir=runtime_dir,
+        source_dir=args.src_dir,
+        enable_download=args.src,
+        force=args.src_force,
+    )
     template_name = args.template
     try:
         template_profile = docker_template_profile(template_name)
@@ -200,6 +213,7 @@ def run_docker_command(args, parser):
             container_name,
             args.gdbserver,
             selected_gdb_port,
+            source_dir=source_dir,
         )
     except RuntimeError as e:
         log.failure(str(e))
@@ -222,6 +236,10 @@ def run_docker_command(args, parser):
     log.info(f"题目目录挂载: {stderr_path(bundle['challenge_dir'])} -> /challenge")
     log.info(f"运行库目录挂载: {stderr_path(bundle['runtime_dir'])} -> /runtime")
     log.info(f"GDB 脚本已生成: {stderr_path(bundle['gdb_script_path'])}")
+    if bundle.get('source_dir'):
+        log.info(f"glibc 源码目录: {stderr_path(bundle['source_dir'])}")
+        for command in gdb_source_commands(bundle['source_dir']):
+            print(stdout_style(command, 'bold', 'green'))
     log.info(
         f"使用: {stderr_path(bundle['gdb_wrapper_path'])}"
     )

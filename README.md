@@ -269,6 +269,61 @@ python3 libc_tool.py docker --prefer-local -y ./pwn
 
 `--prefer-local` 只会接受通过目标 ABI、loader 和依赖检查的本地运行库。未指定该选项时，自动模式仍按 ELF 信息从 libc 索引选择候选；如果发现可用的本地版本，会提示使用 `--prefer-local`。例如本地 libc 显示 `Ubuntu GLIBC 2.43`，而 ELF 推断目标环境为 `GLIBC 2.39`，两者分别表示“手头运行库版本”和“自动推断的目标环境”，不会被混为同一个候选。
 
+### 源码级调试（可选）
+
+默认关闭。开启后工具会从 Ubuntu/Debian 仓库索引取与 libc 匹配的
+`glibc-source` 包（约 22 MB），只保留 `usr/src/glibc/`，解出上游源码树
+（约 300 MB），并把 `directory` / `set substitute-path` 写进生成的 `debug.gdb`：
+
+```bash
+python3 libc_tool.py docker -y --src ./pwn
+```
+
+源码目录默认放在目标题目同目录的 `glibc-src`，也可以自己指定：
+
+```bash
+python3 libc_tool.py docker -y --src --src-dir ./my-glibc-src ./pwn
+```
+
+同样能力也在 `download` 子命令上，适合只想先备好运行库和源码、稍后再起容器：
+
+```bash
+# 下载运行库 + 源码
+python3 libc_tool.py download -y --src ./pwn
+
+# 只准备源码目录：不联网、不下载 libc
+python3 libc_tool.py download --src-dir ./glibc-src ./pwn
+```
+
+两个子命令共用同一套实现（`core.download.resolve_source_dir`），`--src` / `--src-dir` /
+`--src-force` 语义完全一致。
+
+已经有源码树时不重复下载，直接让 GDB 指向它：
+
+```bash
+python3 libc_tool.py docker -y --src-dir /path/to/glibc-2.31 ./pwn
+```
+
+强制重新下载并解包：
+
+```bash
+python3 libc_tool.py docker -y --src --src-force ./pwn
+```
+
+源码目录只用于宿主机上的 GDB，不会复制进 Docker 部署目录。生成完成时会打印可直接粘贴到
+GDB 的设置命令，例如：
+
+```
+directory /path/to/glibc-src
+```
+
+注意两点：
+
+- 版本一致性优先于“有源码就更好”。如果源码包的 GLIBC 与 libc 自身版本不一致，工具会
+  跳过下载，因为配错源码会让 GDB 显示错误的行号，比没有源码更糟。
+- 符号（`.debug`）与源码是两件事：`debug-file-directory` 指向 `bundle/runtime/debug`，
+  那里放 `libc6-dbg` 解出的 `.build-id/` 结构；只有符号到位，`list` 才有行号可用。
+
 如果你需要容器内额外开启 `gdbserver` 远程调试端口：
 
 ```bash
@@ -460,10 +515,23 @@ python3 libc_tool.py clear-cache
 `clear-cache` 只清理工具缓存，不删除题目目录里的 `libc_dir`。清理范围包括：
 
 - pwntools cache 下的 `libc_tool_extra_libs`
+- `libc_tool_repo_index`（仓库索引响应缓存）
 - `libcdb_libs`
 - `libcdb_dbg`
 - `libcdb`
 - `LIBC_INDEX_CACHE`
+
+## 仓库索引缓存
+
+`Packages.gz` 这类仓库索引响应会缓存在本地，避免同一次操作里跨多个 pocket /
+组件反复下载几 MB 的索引。默认 6 小时后过期，过期后重新拉取并覆盖：
+
+```bash
+export LIBC_TOOL_INDEX_TTL=86400   # 秒；0 表示每次都用缓存直到网络失败
+```
+
+网络失败时会退回使用已过期的缓存，而不是直接报错。这些下载不再走 pwntools 的进度条，
+输出不会和工具自己的日志交错。
 
 ## Debug 和运行库
 

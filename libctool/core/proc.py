@@ -11,6 +11,7 @@ from ..compat import log
 from .paths import (
     ELF_FAST_INFO_CACHE,
     FILE_ANALYSIS_CACHE,
+    PROJECT_ROOT,
 )
 
 
@@ -70,10 +71,11 @@ def find_rust_core_binary():
     env_path = os.environ.get("LIBC_TOOL_CORE")
     if env_path:
         candidates.append(env_path)
-    script_dir = os.path.dirname(os.path.abspath(__file__))
+    # This file lives at <repo>/libctool/core/proc.py, so climb three levels to
+    # the repository root; PROJECT_ROOT already does exactly that.
     candidates.extend([
-        os.path.join(script_dir, 'libc_tool_core'),
-        os.path.join(script_dir, 'target', 'release', 'libc_tool_core'),
+        os.path.join(PROJECT_ROOT, 'libc_tool_core'),
+        os.path.join(PROJECT_ROOT, 'target', 'release', 'libc_tool_core'),
         os.path.join(os.getcwd(), 'target', 'release', 'libc_tool_core'),
     ])
     path_candidate = shutil.which('libc_tool_core')

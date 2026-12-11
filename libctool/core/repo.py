@@ -12,8 +12,10 @@ from ..compat import (
     log,
     text,
 )
+from .cache import fetch_url_cached
 from .distro import (
     distro_from_package_version,
+    get_glibc_release_from_libc,
     get_debian_glibc_package_version,
     get_ubuntu_glibc_package_version,
     infer_debian_release_from_libc,
@@ -279,7 +281,7 @@ def iter_deb_package_urls(package_names, distro, release, arch, package_version=
     seen_urls = set()
     for repo_root, index_url in index_iter:
         try:
-            raw_data = libcdb.wget(index_url, timeout=20)
+            raw_data = fetch_url_cached(index_url, timeout=20)
             if not raw_data:
                 continue
             index_text = decode_debian_package_index(raw_data, index_url)
@@ -385,6 +387,148 @@ def find_deb_package_url(package_names, distro, release, arch, package_version=N
         return None
     return None
 
+def iter_source_package_indexes(distro, release, arch):
+    """Index URLs worth checking for glibc-source.
+
+    glibc-source lives in universe on Ubuntu and main on Debian.  Scanning the
+    full pocket x component cross product costs many multi-megabyte downloads
+    per miss, so try the plausible spots first and only then fall back to the
+    complete list.
+    """
+    if distro == 'ubuntu':
+        codename = UBUNTU_CODENAME_MAP.get(release)
+        if not codename:
+            return
+        archive_base = ensure_ubuntu_repo_root(
+            os.environ.get('PWN_UBUNTU_ARCHIVE_URL', 'https://archive.ubuntu.com')
+        )
+        security_base = ensure_ubuntu_repo_root(
+            os.environ.get('PWN_UBUNTU_SECURITY_URL', 'https://security.ubuntu.com')
+        )
+        ordered = [
+            (f'{codename}-updates', archive_base, 'universe'),
+            (f'{codename}-security', security_base, 'universe'),
+            (codename, archive_base, 'universe'),
+            (f'{codename}-updates', archive_base, 'main'),
+            (codename, archive_base, 'main'),
+        ]
+        seen_urls = set()
+        for pocket, repo_root, component in ordered:
+            if not repo_root:
+                continue
+            index_url = f'{repo_root}/dists/{pocket}/{component}/binary-{arch}/Packages.gz'
+            if index_url in seen_urls:
+                continue
+            seen_urls.add(index_url)
+            yield repo_root, index_url
+        return
+    if distro == 'debian':
+        for repo_root, index_url in iter_debian_package_indexes(release, arch):
+            yield repo_root, index_url
+
+
+def find_libc_source_package_url(libc_path):
+    """Locate the glibc-source .deb that matches this libc.
+
+    glibc-source ships the upstream tarball used for source-level debugging.
+    It is an ``Architecture: all`` package (universe on Ubuntu), so the arch
+    passed to the index lookup is the target ELF arch while the package
+    architecture filter still accepts ``all``.
+    """
+    arch = normalize_deb_arch_name(get_elf_arch(libc_path))
+    if arch == 'unknown':
+        log.warning("无法识别 libc 架构，跳过源码包查找")
+        return None
+    package_version = (
+        get_ubuntu_glibc_package_version(libc_path)
+        or get_debian_glibc_package_version(libc_path)
+    )
+    distro = distro_from_package_version(package_version) if package_version else None
+    if not distro:
+        if infer_ubuntu_release_from_libc(libc_path):
+            distro = 'ubuntu'
+        elif infer_debian_release_from_libc(libc_path):
+            distro = 'debian'
+    if not distro:
+        log.warning("无法推断 libc 发行版，跳过源码包查找")
+        return None
+    release = (
+        infer_ubuntu_release_from_libc(libc_path)
+        if distro == 'ubuntu'
+        else infer_debian_release_from_libc(libc_path)
+    )
+
+    # The libc may come from a security update (2.31-0ubuntu9.9) while the
+    # archive still ships glibc-source for the base version (2.31-0ubuntu9);
+    # the source tree is identical for the same upstream glibc.
+    wanted_versions = []
+    if package_version:
+        wanted_versions.append(package_version)
+        # 2.31-0ubuntu9.9 -> 2.31-0ubuntu9, but leave 2.43-2ubuntu2 alone:
+        # only strip a trailing purely-numeric revision segment.
+        head, _, tail = package_version.rpartition('.')
+        base_version = head if head and tail.isdigit() else package_version
+        if base_version != package_version:
+            wanted_versions.append(base_version)
+
+    for wanted in (wanted_versions or [None]):
+        package_url = _scan_source_indexes(distro, release, arch, wanted)
+        if package_url:
+            source_version = (parse_deb_package_filename(package_url) or {}).get('version') or ''
+            source_glibc = source_version.split('-', 1)[0]
+            libc_glibc = get_glibc_release_from_libc(libc_path)
+            if libc_glibc and source_glibc and source_glibc != libc_glibc:
+                log.warning(
+                    f"源码包 GLIBC {source_glibc} 与 libc 自身 {libc_glibc} 不一致，"
+                    f"为避免 GDB 显示错误源码，跳过源码下载"
+                )
+                return None
+            return package_url
+    log.warning(
+        f"未在 {distro} 仓库索引中找到 glibc-source"
+        f"（版本 {package_version or 'unknown'}，架构 {arch}）"
+    )
+    return None
+
+
+def _scan_source_indexes(distro, release, arch, package_version):
+    wanted = {'glibc-source'}
+    seen_urls = set()
+    for repo_root, index_url in iter_source_package_indexes(distro, release, arch):
+        try:
+            raw_data = fetch_url_cached(index_url, timeout=20)
+            if not raw_data:
+                continue
+            index_text = decode_debian_package_index(raw_data, index_url)
+        except Exception as e:
+            log.debug(f"获取源码包索引失败: {index_url} ({e})")
+            continue
+        for entry in iter_debian_control_entries(index_text):
+            if entry.get('Package') not in wanted:
+                continue
+            entry_arch = entry.get('Architecture')
+            if entry_arch not in {arch, 'all'}:
+                continue
+            if package_version and entry.get('Version') != package_version:
+                continue
+            filename = entry.get('Filename')
+            if not filename:
+                continue
+            metadata = package_metadata_from_control_entry(
+                entry,
+                repo_root,
+                distro=distro,
+                release=release,
+            )
+            package_url = metadata.get('package_url')
+            if not package_url or package_url in seen_urls:
+                continue
+            remember_package_metadata(package_url, metadata)
+            seen_urls.add(package_url)
+            return package_url
+    return None
+
+
 def find_deb_debug_package_url(package_names, distro, release, arch, package_version=None, package_filename=None):
     if not package_names or not distro or not arch:
         return None
@@ -398,7 +542,7 @@ def find_deb_debug_package_url(package_names, distro, release, arch, package_ver
         return None
     for repo_root, index_url in index_iter:
         try:
-            raw_data = libcdb.wget(index_url, timeout=20)
+            raw_data = fetch_url_cached(index_url, timeout=20)
             if not raw_data:
                 continue
             index_text = decode_debian_package_index(raw_data, index_url)

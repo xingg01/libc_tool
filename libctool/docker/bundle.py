@@ -227,6 +227,7 @@ def generate_docker_bundle(
     container_name,
     enable_gdbserver,
     gdb_port,
+    source_dir=None,
 ):
     template_profile = docker_template_profile(template_name)
     runtime_probe = ensure_runtime_dir_ready_for_execution(elf_path, runtime_dir)
@@ -373,6 +374,7 @@ def generate_docker_bundle(
             gdb_port=gdb_port,
             host_port=host_port,
             remote_exec_file=exec_target_path,
+            source_dir=source_dir,
         ),
     )
     gdb_wrapper_path = os.path.join(deploy_dir, 'debug.sh')
@@ -401,6 +403,7 @@ def generate_docker_bundle(
     )
     return {
         'deploy_dir': deploy_dir,
+        'source_dir': source_dir,
         'container_name': container_name,
         'command': command,
         'host_port': host_port,

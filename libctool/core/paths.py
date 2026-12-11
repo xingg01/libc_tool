@@ -5,7 +5,7 @@ import os
 from ..compat import text
 
 
-PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def configured_path(env_name, default_path):
     value = os.environ.get(env_name)

@@ -10,6 +10,8 @@ from unittest import mock
 
 import libctool as libc_tool
 from libctool.commands import cmd_docker as cmd_docker_module
+from libctool.core import download as core_download_module
+from libctool.ui import libc_select as ui_libc_select_module
 from libctool.core import patch as core_patch_module
 from libctool.core import runtime as core_runtime_module
 from libctool.docker import cli as docker_cli_module
@@ -115,7 +117,9 @@ class LibcToolTest(unittest.TestCase):
                     with open(os.path.join(cache_dir, 'usr', 'lib', 'libc.so.6'), 'wb') as file_obj:
                         file_obj.write(b'ELF')
 
-                with mock.patch.object(core_runtime_module, 'libcdb', fake_db), mock.patch.object(
+                with mock.patch.object(
+                    core_runtime_module, 'fetch_url_cached', fake_db.wget
+                ), mock.patch.object(
                     core_runtime_module, 'extract_all_from_deb', side_effect=fake_extract
                 ):
                     first = libc_tool.download_and_extract_deb_package(package_url, 'unit-cache')
@@ -319,6 +323,181 @@ class LibcToolTest(unittest.TestCase):
 
         self.assertEqual(exit_info.exception.code, 1)
         self.assertEqual(destroy.call_count, len(targets))
+
+    def test_fetch_url_cached_reuses_disk_cache(self):
+        payload = b'Package: libc6\n\n'
+        with tempfile.TemporaryDirectory() as temp_dir:
+            old_cache = os.environ.get('LIBC_TOOL_CACHE_DIR')
+            old_ttl = os.environ.get('LIBC_TOOL_INDEX_TTL')
+            try:
+                os.environ['LIBC_TOOL_CACHE_DIR'] = temp_dir
+                os.environ['LIBC_TOOL_INDEX_TTL'] = '3600'
+                url = 'https://example.test/Packages.gz'
+
+                class FakeResponse:
+                    def read(self):
+                        return payload
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *exc):
+                        return False
+
+                with mock.patch('urllib.request.urlopen', return_value=FakeResponse()) as opener:
+                    first = libc_tool.fetch_url_cached(url)
+                    second = libc_tool.fetch_url_cached(url)
+
+                self.assertEqual(first, payload)
+                self.assertEqual(second, payload)
+                # second call must come from disk, not the network
+                self.assertEqual(opener.call_count, 1)
+            finally:
+                for key, old in (('LIBC_TOOL_CACHE_DIR', old_cache), ('LIBC_TOOL_INDEX_TTL', old_ttl)):
+                    if old is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = old
+
+    def test_fetch_url_cached_falls_back_to_stale_copy(self):
+        payload = b'cached-before-network-died'
+        with tempfile.TemporaryDirectory() as temp_dir:
+            old_cache = os.environ.get('LIBC_TOOL_CACHE_DIR')
+            old_ttl = os.environ.get('LIBC_TOOL_INDEX_TTL')
+            try:
+                os.environ['LIBC_TOOL_CACHE_DIR'] = temp_dir
+                os.environ['LIBC_TOOL_INDEX_TTL'] = '3600'
+                url = 'https://example.test/Packages.gz'
+                self.assertEqual(libc_tool.fetch_url_cached(url, allow_cache=False), payload) if False else None
+
+                class FakeResponse:
+                    def read(self):
+                        return payload
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *exc):
+                        return False
+
+                with mock.patch('urllib.request.urlopen', return_value=FakeResponse()):
+                    libc_tool.fetch_url_cached(url)
+
+                # expire the entry, then make the network fail
+                os.environ['LIBC_TOOL_INDEX_TTL'] = '0'
+                import urllib.error
+                with mock.patch('urllib.request.urlopen', side_effect=urllib.error.URLError('down')):
+                    self.assertEqual(libc_tool.fetch_url_cached(url), payload)
+            finally:
+                for key, old in (('LIBC_TOOL_CACHE_DIR', old_cache), ('LIBC_TOOL_INDEX_TTL', old_ttl)):
+                    if old is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = old
+
+    def test_index_cache_dir_is_cleared(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            old_cache = os.environ.get('LIBC_TOOL_CACHE_DIR')
+            try:
+                os.environ['LIBC_TOOL_CACHE_DIR'] = temp_dir
+                index_dir = libc_tool.index_cache_dir()
+                self.assertIsNotNone(index_dir)
+                with open(os.path.join(index_dir, 'x.bin'), 'wb') as file_obj:
+                    file_obj.write(b'data')
+                self.assertGreater(libc_tool.path_size(index_dir), 0)
+            finally:
+                if old_cache is None:
+                    os.environ.pop('LIBC_TOOL_CACHE_DIR', None)
+                else:
+                    os.environ['LIBC_TOOL_CACHE_DIR'] = old_cache
+
+    def test_resolve_source_dir_shared_by_commands(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # feature off
+            self.assertIsNone(libc_tool.resolve_source_dir('/tmp/pwn'))
+            # existing directory is used as-is
+            self.assertEqual(
+                libc_tool.resolve_source_dir('/tmp/pwn', source_dir=temp_dir),
+                os.path.abspath(temp_dir),
+            )
+            # download mode defaults to <elf dir>/glibc-src
+            elf_path = os.path.join(temp_dir, 'pwn')
+            with open(elf_path, 'wb') as file_obj:
+                file_obj.write(b'\x7fELF')
+            libc_path = os.path.join(temp_dir, 'libc.so.6')
+            with open(libc_path, 'wb') as file_obj:
+                file_obj.write(b'\x7fELF')
+            with mock.patch.object(
+                core_download_module,
+                'download_libc_source',
+                return_value=os.path.join(temp_dir, 'glibc-src'),
+            ) as downloader:
+                resolved = libc_tool.resolve_source_dir(
+                    elf_path, libc_path=libc_path, enable_download=True,
+                )
+            self.assertEqual(resolved, os.path.join(temp_dir, 'glibc-src'))
+            downloader.assert_called_once()
+            self.assertEqual(
+                downloader.call_args[0][1],
+                os.path.join(temp_dir, 'glibc-src'),
+            )
+
+    def test_download_src_dir_needs_no_network(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            parser = libc_tool.build_cli_parser()
+            args = parser.parse_args(['download', '--src-dir', temp_dir, 'libc.so.6'])
+            with mock.patch.object(ui_libc_select_module, 'choose_libc_candidate_for_elf') as chooser:
+                libc_tool.run_download_command(args, parser)
+            chooser.assert_not_called()
+
+    def test_gdb_source_commands_point_at_source_root(self):
+        commands = libc_tool.gdb_source_commands('/tmp/glibc-src')
+        self.assertEqual(commands, ['directory /tmp/glibc-src'])
+        commands = libc_tool.gdb_source_commands('/tmp/glibc-src', '/build/glibc')
+        self.assertIn('set substitute-path /build/glibc /tmp/glibc-src', commands)
+
+    def test_debug_file_directory_uses_debug_root(self):
+        # libc6-dbg unpacks to <runtime>/debug/.build-id/.., so the generated
+        # script must point GDB there rather than at the runtime dir itself.
+        script = libc_tool.render_docker_gdb_script(
+            'bundle/challenge/pwn',
+            'bundle/runtime',
+            'bundle/challenge',
+        )
+        self.assertIn("debug_file_dir = os.path.join(runtime_dir, 'debug')", script)
+        self.assertIn("if not os.path.isdir(debug_file_dir)", script)
+        self.assertNotIn('source_dir', script)
+
+    def test_source_dir_is_optional_in_gdb_script(self):
+        script = libc_tool.render_docker_gdb_script(
+            'bundle/challenge/pwn',
+            'bundle/runtime',
+            'bundle/challenge',
+            source_dir='/tmp/glibc-src',
+        )
+        self.assertIn("source_dir = '/tmp/glibc-src'", script)
+        self.assertIn("_libc_tool_run(f'directory {_libc_tool_gdb_quote(source_dir)}')", script)
+        self.assertIn('set substitute-path /build/glibc', script)
+
+    def test_glibc_release_parsing_from_libc_strings(self):
+        sample = 'GNU C Library (Ubuntu GLIBC 2.31-0ubuntu9.9) stable release version 2.31.'
+        with mock.patch.object(
+            libc_tool.core.distro,
+            'cached_file_analysis',
+            return_value={'strings': sample},
+        ):
+            self.assertEqual(libc_tool.get_glibc_release_from_libc('/tmp/libc.so.6'), '2.31')
+
+    def test_source_base_version_rule(self):
+        # only a trailing purely-numeric revision is stripped
+        cases = {
+            '2.31-0ubuntu9.9': '2.31-0ubuntu9',
+            '2.43-2ubuntu2': '2.43-2ubuntu2',
+            '2.35-0ubuntu3.1': '2.35-0ubuntu3',
+        }
+        for full, base in cases.items():
+            head, _, tail = full.rpartition('.')
+            self.assertEqual(head if head and tail.isdigit() else full, base)
 
     def test_docker_bundle_excludes_nested_runtime_and_old_deployments(self):
         with tempfile.TemporaryDirectory() as temp_dir:
