@@ -177,7 +177,7 @@ def build_cli_parser():
     clear_parser = subparsers.add_parser('clear-cache', help='清理 libc_tool/pwntools 下载缓存和 libc 索引缓存')
     clear_parser.set_defaults(command_func=run_clear_cache_command)
 
-    core_parser = subparsers.add_parser('core-info', help='显示 Rust core 加速后端状态')
+    core_parser = subparsers.add_parser('core-info', help='显示原生 core（C++23 模块）加速后端状态')
     core_parser.set_defaults(command_func=run_core_info_command)
 
     return parser

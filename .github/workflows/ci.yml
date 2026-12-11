@@ -12,9 +12,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build Rust core
-        run: cargo build --release
+      - name: Install mcpp
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+          xlings install mcpp -y
+      - name: Build native core (C++23 modules)
+        run: mcpp build --release
       - name: Python syntax and unit tests
         env:
           PYTHONDONTWRITEBYTECODE: '1'

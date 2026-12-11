@@ -8,7 +8,6 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 from ..compat import (
-    libcdb,
     log,
     text,
 )

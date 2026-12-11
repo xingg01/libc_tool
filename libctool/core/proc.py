@@ -1,5 +1,6 @@
 """libctool: core / proc."""
 
+import glob
 import importlib.util
 import json
 import os
@@ -58,11 +59,11 @@ def run_rust_core(args, input_text, timeout=10):
             env=readelf_env(),
         )
     except Exception as e:
-        log.debug(f"Rust core 执行失败: {e}")
+        log.debug(f"原生 core 执行失败: {e}")
         return None
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or '').strip()
-        log.debug(f"Rust core 返回失败: {detail}")
+        log.debug(f"原生 core 返回失败: {detail}")
         return None
     return result.stdout
 
@@ -75,9 +76,18 @@ def find_rust_core_binary():
     # the repository root; PROJECT_ROOT already does exactly that.
     candidates.extend([
         os.path.join(PROJECT_ROOT, 'libc_tool_core'),
-        os.path.join(PROJECT_ROOT, 'target', 'release', 'libc_tool_core'),
-        os.path.join(os.getcwd(), 'target', 'release', 'libc_tool_core'),
+        # mcpp output (current build system)
+        os.path.join(PROJECT_ROOT, 'cpp', 'target', 'release', 'libc_tool_core'),
+        os.path.join(os.getcwd(), 'cpp', 'target', 'release', 'libc_tool_core'),
     ])
+    # mcpp uses a <target>-<hash> directory; glob keeps this stable across
+    # toolchain changes without hardcoding the hash.
+    for pattern in (
+        os.path.join(PROJECT_ROOT, 'cpp', 'target', '*', '*', 'bin', 'libc_tool_core'),
+        os.path.join(os.getcwd(), 'cpp', 'target', '*', '*', 'bin', 'libc_tool_core'),
+    ):
+        for match in sorted(glob.glob(pattern), reverse=True):
+            candidates.append(match)
     path_candidate = shutil.which('libc_tool_core')
     if path_candidate:
         candidates.append(path_candidate)
@@ -102,7 +112,7 @@ def inspect_elf_fast(elf_path):
     try:
         info = json.loads(core_output)
     except json.JSONDecodeError as e:
-        log.debug(f"Rust core ELF JSON 解析失败: {e}")
+        log.debug(f"原生 core ELF JSON 解析失败: {e}")
         return None
     if not isinstance(info, dict):
         return None

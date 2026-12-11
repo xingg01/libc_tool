@@ -17,7 +17,7 @@
 - `eu-unstrip`（来自 `elfutils`，用于把 `libc6-dbg` / `libc6-dbgsym` 合并成未 strip 的 libc）
 - `readelf`、`objdump`、`strings`
 - 可选：`docker compose` 或 `docker-compose`，用于一键启动容器调试环境
-- 可选：Rust/Cargo，用于构建 `libc_tool_core`
+- 可选：[mcpp](https://github.com/mcpp-community/mcpp)（C++23 模块构建工具），用于构建 `libc_tool_core`
 检查：
 
 ```bash
@@ -37,6 +37,8 @@ LIBC_TOOL_DOCTOR_OFFLINE=1 python3 libc_tool.py doctor
 
 ```
 libc_tool.py            入口脚本，等价于 python3 -m libctool
+cpp/                    原生 core（C++23 模块，mcpp 构建）
+    src/{cli,elf,index,packages,abi,digest,json}.cppm
 libctool/
     compat.py           pwntools 桥接（未安装 pwntools 时提供降级实现）
     cli.py              主命令解析、前缀补全、子命令分发
@@ -62,26 +64,49 @@ libctool/
 
 包对外重新导出全部公共接口，`import libctool` 的命名空间与拆分前的单文件模块一致。
 
-## Rust Core
+## 原生 Core（C++23 模块）
 
-`libc_tool.py` 仍是入口，Rust core 是可选加速后端。当前迁移到 Rust 的路径：
+`libc_tool.py` 仍是入口，`libc_tool_core` 是可选的原生加速后端，用
+[mcpp](https://github.com/mcpp-community/mcpp) 以 C++23 模块构建（`import std;`）。
+它承担四类纯计算工作：
 
 - ELF 基础解析：build-id、架构、`DT_NEEDED`、是否有 `.dynamic`、是否有 debug section
 - `libc-database` 索引构建：sha1、build-id、架构、版本、常用符号 suffix 索引
 - `GLIBCXX_*` / `CXXABI_*` / `GCC_*` / `GLIBC_*` / `GLIBC_ABI_*` token 提取
 - Debian/Ubuntu `Packages` control entries 扫描和候选包 URL 排序
 
+源码在 `cpp/`：
+
+```
+cpp/mcpp.toml
+cpp/src/main.cpp          入口
+cpp/src/cli.cppm          参数分发 + 四个子命令
+cpp/src/elf.cppm          ELF 解析
+cpp/src/index.cppm        索引构建（多线程）
+cpp/src/packages.cppm     Packages 解析与过滤
+cpp/src/abi.cppm          ABI token 提取
+cpp/src/digest.cppm       SHA-1
+cpp/src/json.cppm         JSON 输出
+```
+
 构建：
 
 ```bash
-cargo build --release
+cd cpp && mcpp build --release
+```
+
+首次需要安装 mcpp：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+xlings install mcpp -y
 ```
 
 Python 会按以下顺序查找 core：
 
 - 环境变量 `LIBC_TOOL_CORE`
 - `libc_tool.py` 同目录下的 `libc_tool_core`
-- 仓库内 `target/release/libc_tool_core`
+- `cpp/target/*/*/bin/libc_tool_core`（mcpp 输出）
 - `PATH` 中的 `libc_tool_core`
 
 查看是否启用：
@@ -90,9 +115,9 @@ Python 会按以下顺序查找 core：
 python3 libc_tool.py core-info
 ```
 
-如果找不到 Rust core，工具自动回退到纯 Python 实现。
+如果找不到原生 core，工具自动回退到纯 Python 实现，行为一致。
 
-重建索引时如果 Rust core 可用，会优先走 Rust：
+重建索引时如果原生 core 可用，会优先走它：
 
 ```bash
 python3 libc_tool.py rebuild-index

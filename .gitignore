@@ -1,4 +1,6 @@
 /target/
+/cpp/target/
+/cpp/.mcpp/
 __pycache__/
 *.py[cod]
 .pytest_cache/

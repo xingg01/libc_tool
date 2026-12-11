@@ -8,6 +8,6 @@ from ..core.proc import find_rust_core_binary
 def run_core_info_command(_args, _parser):
     core_path = find_rust_core_binary()
     if core_path:
-        log.success(f"Rust core: {stderr_path(core_path)}")
+        log.success(f"原生 core: {stderr_path(core_path)}")
     else:
-        log.warning("Rust core 未找到，将使用纯 Python 回退")
+        log.warning("原生 core 未找到，将使用纯 Python 回退")

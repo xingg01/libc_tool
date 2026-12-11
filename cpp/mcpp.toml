@@ -1,0 +1,5 @@
+[package]
+name        = "libc_tool_core"
+version     = "0.2.0"
+description = "libctool native core: ELF inspection, ABI token scan, package index filter, libc index build"
+license     = "Apache-2.0"

@@ -177,7 +177,7 @@ def build_index_cache_with_rust(db_path=None, cache_path=None, emit=None):
         return None
     total = sum(1 for name in os.listdir(db_path) if name.endswith('.so'))
     emit(
-        f"{stdout_heading('Rust core scanning')} {stdout_number(total)} libc files..."
+        f"{stdout_heading('Native core scanning')} {stdout_number(total)} libc files..."
     )
     core_output = run_rust_core(
         [
@@ -194,11 +194,11 @@ def build_index_cache_with_rust(db_path=None, cache_path=None, emit=None):
     try:
         index = json.loads(core_output)
     except json.JSONDecodeError as e:
-        log.warning(f"Rust core 索引 JSON 解析失败: {e}")
+        log.warning(f"原生 core 索引 JSON 解析失败: {e}")
         return None
     index = enrich_index_cache_metadata(index)
     if not index_cache_is_compatible(index):
-        log.warning("Rust core 生成的索引不兼容，回退 Python 索引构建")
+        log.warning("原生 core 生成的索引不兼容，回退 Python 索引构建")
         return None
 
     emit("")

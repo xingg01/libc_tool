@@ -1,3 +1,4 @@
+import glob
 import json
 import os
 import subprocess
@@ -7,15 +8,13 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-class RustCoreProtocolTest(unittest.TestCase):
+class CoreProtocolTest(unittest.TestCase):
     def test_filter_package_urls_returns_metadata(self):
-        candidates = [
-            os.path.join(ROOT, 'target', 'debug', 'libc_tool_core'),
-            os.path.join(ROOT, 'target', 'release', 'libc_tool_core'),
-        ]
+        candidates = glob.glob(os.path.join(ROOT, 'cpp', 'target', '*', '*', 'bin', 'libc_tool_core'))
+        candidates.append(os.path.join(ROOT, 'libc_tool_core'))
         core_path = next((path for path in candidates if os.path.isfile(path)), None)
         if not core_path:
-            self.skipTest('Rust core is not built')
+            self.skipTest('native core is not built')
         control = (
             'Package: libc6\n'
             'Architecture: amd64\n'
