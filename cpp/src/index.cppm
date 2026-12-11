@@ -116,7 +116,16 @@ std::optional<Entry> build_entry(const std::filesystem::path& db_path,
     entry.symbol_suffixes = detail::load_symbol_suffixes(
         db_path / (entry_id + ".symbols"), common_symbols);
 
-    const auto elf_info = elf::parse_file(so_path);
+    // Read the file once: parsing and hashing both need the bytes, and the
+    // database is ~865 MiB, so a second read is a measurable cost.
+    std::ifstream stream(so_path, std::ios::binary);
+    if (!stream) return std::nullopt;
+    // Reuse one buffer per worker: each libc is ~1-2 MiB and there are 686 of
+    // them, so per-file allocation shows up in the profile.
+    static thread_local std::vector<std::uint8_t> bytes;
+    bytes.assign((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+
+    const auto elf_info = elf::parse(bytes);
     auto [version, file_arch] = detail::parse_filename_id(so_file);
     entry.version = version;
 
@@ -125,9 +134,7 @@ std::optional<Entry> build_entry(const std::filesystem::path& db_path,
         ? elf_arch
         : file_arch.value_or("unknown");
 
-    auto sha1 = digest::sha1_hex_file(so_path);
-    if (!sha1) return std::nullopt;
-    entry.sha1 = *sha1;
+    entry.sha1 = digest::sha1_hex_span(bytes);
     if (elf_info) entry.build_id = elf_info->build_id;
     return entry;
 }
@@ -180,7 +187,9 @@ std::string build(std::span<const std::filesystem::path> so_files,
     // results back in filename order so output stays deterministic.
     std::vector<std::optional<Entry>> slots(so_files.size());
     const unsigned hardware = std::max(1u, std::thread::hardware_concurrency());
-    const unsigned workers = std::clamp(hardware, 1u, 8u);
+    // Cap at the core count: the work is CPU bound (read + SHA-1 + parse) and
+    // scales linearly, so an arbitrary low cap just leaves cores idle.
+    const unsigned workers = std::clamp(hardware, 1u, 32u);
     std::atomic<std::size_t> next{0};
 
     auto worker = [&]() {

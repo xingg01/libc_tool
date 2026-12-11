@@ -95,6 +95,16 @@ cpp/src/json.cppm         JSON 输出
 cd cpp && mcpp build --release
 ```
 
+索引构建是 CPU 密集型（要读完 865 MiB 的 libc 并逐个算 SHA-1），因此做了三点优化：
+
+- 每个 worker 只读一次文件，解析与哈希复用同一份缓冲
+- 按 worker 复用读缓冲，避免 686 次大块分配
+- worker 数按 CPU 核数（上限 32），该路径基本线性扩展
+
+在 14 核机器上建全部 686 个 libc 的索引约 **0.38s**（USER 时间 5.1s）。
+注意 `mcpp build` 默认是 dev profile（`-O0`），会导致该操作慢约 **60 倍**，
+所以务必带 `--release`。
+
 首次需要安装 mcpp：
 
 ```bash

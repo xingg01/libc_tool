@@ -190,17 +190,13 @@ std::vector<std::string> parse_needed(std::span<const std::uint8_t> data,
     return needed;
 }
 
-std::optional<Info> parse_file(const std::filesystem::path& path) {
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) return std::nullopt;
-    std::vector<std::uint8_t> buffer(
-        (std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+std::optional<Info> parse(std::span<const std::uint8_t> buffer) {
     if (buffer.size() < 64) return std::nullopt;
     if (buffer[0] != 0x7f || buffer[1] != 'E' || buffer[2] != 'L' || buffer[3] != 'F') {
         return std::nullopt;
     }
 
-    const std::span<const std::uint8_t> data(buffer);
+    const std::span<const std::uint8_t> data = buffer;
     const std::uint8_t elf_class = buffer[4];
     bool le = false;
     if (buffer[5] == 1) {
@@ -286,6 +282,16 @@ std::optional<Info> parse_file(const std::filesystem::path& path) {
     }
 
     return info;
+}
+
+// Reads the file once and parses it; callers that also need the bytes (the
+// index builder hashes the same file) read it themselves and call parse().
+std::optional<Info> parse_file(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) return std::nullopt;
+    std::vector<std::uint8_t> buffer(
+        (std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    return parse(buffer);
 }
 
 std::string to_json(const std::optional<Info>& info) {
