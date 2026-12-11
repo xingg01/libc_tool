@@ -29,6 +29,14 @@ jobs:
         run: |
           python3 -m libctool --help
           python3 -m libctool core-info
+      - name: Templates are in sync with deploy_pwn_template
+        run: python3 tools/sync_templates.py --check
+      - name: Wheel builds and installs
+        run: |
+          python3 -m pip install --upgrade build
+          python3 -m build --wheel
+          python3 -m pip install dist/*.whl
+          libc-tool --help
 
   docker-smoke:
     runs-on: ubuntu-latest

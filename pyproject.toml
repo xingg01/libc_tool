@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "libctool"
+version = "0.3.0"
+description = "Find, download, patch and debug with the libc a PWN challenge ships"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+authors = [{ name = "XxingGoD" }]
+keywords = ["pwn", "ctf", "libc", "exploit", "glibc", "docker", "gdb"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+# pwntools is required in practice: find/download/patch/rebuild-index all call
+# ensure_pwntools_loaded(). It is declared here rather than left implicit so a
+# pip install yields a working tool; libctool/compat.py still degrades
+# gracefully when the import fails.
+dependencies = ["pwntools>=4.9"]
+
+[project.optional-dependencies]
+# zstd support for .deb packages compressed with data.tar.zst
+zstd = ["zstandard"]
+
+[project.scripts]
+libc-tool = "libctool.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/XxingGoD/libc_tool"
+
+[tool.setuptools]
+# The package sits at the repository root, next to cpp/ and deploy_pwn_template,
+# so it is listed explicitly rather than discovered.
+packages = [
+    "libctool",
+    "libctool.commands",
+    "libctool.core",
+    "libctool.docker",
+    "libctool.ui",
+    "libctool.templates",
+]
+
+[tool.setuptools.package-data]
+# Docker deployment templates are plain files the tool copies at runtime.
+# They are optional: without them `docker --template` falls back to
+# LIBC_TOOL_TEMPLATE_ROOT, and a source checkout still finds its own copy.
+libctool = ["templates/**/*", "templates/**/*.*"]

@@ -8,6 +8,35 @@
 - 按 `soname` 或 Debian/Ubuntu 包名补额外依赖
 - 自动校验 `libstdc++.so.6` / `libgcc_s.so.1` 的 ABI 版本需求
 
+## 安装
+
+```bash
+pip install .            # 或 pip install -e .  开发用
+libc-tool --help
+```
+
+`pip install` 会一并装好 `pwntools`（`find`/`download`/`patch`/`rebuild-index` 都需要它）。
+`.deb` 里的 `data.tar.zst` 需要额外装 `zstandard`：
+
+```bash
+pip install .[zstd]
+```
+
+安装包自带 Docker 部署模板的文本部分，所以 `docker --template` 开箱可用。
+`bin/` 和 `glibc/` 下的预编译二进制（xinetd/ynetd/patchelf，24 MB，仅 x86-64）
+不随 wheel 发布：需要 ynetd/xinetd 模板时用源码树，或在
+`LIBC_TOOL_TEMPLATE_ROOT` 指向一份完整模板。
+
+原生 core（`libc_tool_core`）也不在 wheel 里，属于可选加速，缺失时自动回退纯 Python。
+需要加速就在源码树里 `cd cpp && mcpp build --release`。
+
+不用 pip 也可以直接跑：
+
+```bash
+python3 -m libctool <command>
+./bin/libc_tool <command>
+```
+
 ## 依赖
 
 - Python 3
@@ -36,6 +65,8 @@ LIBC_TOOL_DOCTOR_OFFLINE=1 python3 -m libctool doctor
 代码按 pwncli 的主命令-子命令架构拆分为包 `libctool/`，命令行入口是 `bin/libc_tool`：
 
 ```
+pyproject.toml          pip 打包配置（console script: libc-tool）
+tools/sync_templates.py 把模板文本同步进 libctool/templates/（CI 校验）
 bin/libc_tool           命令行入口（也可用 python3 -m libctool）
 cpp/                    原生 core（C++23 模块，mcpp 构建）
     src/{cli,elf,index,packages,abi,digest,json}.cppm

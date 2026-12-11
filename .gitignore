@@ -10,3 +10,8 @@ __pycache__/
 # local runtime artifacts
 .gdb_history
 *.pyc
+
+# python packaging
+build/
+dist/
+*.egg-info/
