@@ -141,6 +141,16 @@ from .core.index import (  # noqa: F401
     get_entry_by_id,
     attach_entry_metadata_to_match,
 )
+from .core.libcsearch import (  # noqa: F401
+    DEFAULT_SYMBOLS,
+    SUFFIX_BITS,
+    SYMBOL_ALIASES,
+    load_symbol_table,
+    LibcMatch,
+    LibcSearcher,
+    find_libc,
+    search_libc,
+)
 from .core.match import (  # noqa: F401
     find_by_sha1,
     find_by_build_id_cached,
@@ -573,6 +583,14 @@ __all__ = [
     'ensure_index_cache',
     'get_entry_by_id',
     'attach_entry_metadata_to_match',
+    'DEFAULT_SYMBOLS',
+    'SUFFIX_BITS',
+    'SYMBOL_ALIASES',
+    'load_symbol_table',
+    'LibcMatch',
+    'LibcSearcher',
+    'find_libc',
+    'search_libc',
     'find_by_sha1',
     'find_by_build_id_cached',
     'find_by_version_cached',

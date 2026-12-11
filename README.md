@@ -521,6 +521,51 @@ python3 libc_tool.py clear-cache
 - `libcdb`
 - `LIBC_INDEX_CACHE`
 
+## 作为库使用：离线识别 libc
+
+`libctool` 可以像 LibcSearcher 一样在 exp 脚本里离线使用，不需要联网、不需要命令行、
+也不需要手里有 libc 文件。匹配依托本地 `libc-database` 索引，偏移来自对应 libc 的
+`.symbols`。
+
+三种情况：
+
+```python
+from libctool import LibcSearcher, search_libc
+
+# 1. 只有远程泄露地址，没有 libc
+libc = LibcSearcher.from_leaks(arch='amd64', puts=0x7f5e2c48eb40).best()
+print(hex(libc.offset_of('system')))
+print(hex(libc.offset_of('str_bin_sh')))
+base = libc.base_from('puts', 0x7f5e2c48eb40)
+
+# 2. 有题目 ELF，没有 libc：按二进制自己的 GLIBC 版本需求缩小范围
+libc = LibcSearcher.from_elf('./pwn').best()
+
+# 3. 两者都有：最准
+libc = search_libc('./pwn', puts=0x7f5e2c48eb40)
+```
+
+定位基址与任意符号偏移：
+
+```python
+base, resolved = libc.resolve({'puts': 0x7f5e2c48eb40})
+print(hex(base), hex(base + libc.offset_of('system')))
+```
+
+需要注意的两点：
+
+- **只给一个泄露符号时，同一偏移可能命中多个构建。** `best()` 默认选分数最高的并警告；
+  `best(strict=True)` 在有多个候选时返回 `None`。如果这些候选的符号偏移完全一致
+  （同一 libc 的不同打包），工具会提示“共享相同符号偏移”，任选其一结果相同。
+- 想进一步排除候选，可以追加泄露符号：
+
+```python
+matches = LibcSearcher.from_leaks(puts=leaked).confirm(system=leaked_system)
+```
+
+`candidates(limit=...)`（候选列表）、`confirm`（追加条件）、`distinguish`（按单个符号验证）都只读本地索引，
+不产生任何网络请求。
+
 ## 仓库索引缓存
 
 `Packages.gz` 这类仓库索引响应会缓存在本地，避免同一次操作里跨多个 pocket /

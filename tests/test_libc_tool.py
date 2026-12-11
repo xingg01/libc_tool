@@ -411,6 +411,56 @@ class LibcToolTest(unittest.TestCase):
                 else:
                     os.environ['LIBC_TOOL_CACHE_DIR'] = old_cache
 
+    def test_libcsearcher_identifies_from_leaked_address(self):
+        index = libc_tool.load_index_cache()
+        if not index:
+            self.skipTest('libc-database index is not built')
+        entry = next(
+            (item for item in index['entries']
+             if (item.get('id') or '').startswith('libc6_2.43-2ubuntu2_amd64')),
+            None,
+        )
+        if not entry:
+            self.skipTest('expected libc not in database')
+        table = libc_tool.load_symbol_table(entry['path'])
+        base = 0x7f1234500000
+        leaked = {name: base + table[name] for name in ('puts', 'system', 'read', 'write') if name in table}
+        if len(leaked) < 2:
+            self.skipTest('libc symbols file is incomplete')
+
+        searcher = libc_tool.LibcSearcher.from_leaks(arch='amd64', **leaked)
+        matches = searcher.candidates()
+        self.assertTrue(matches)
+        # every kept candidate must expose the same low-12-bit offsets
+        for match in matches:
+            symbols = match.symbols()
+            for name, address in leaked.items():
+                self.assertEqual(
+                    symbols[name] & 0xfff,
+                    address & 0xfff,
+                    f'{match.name} disagrees on {name}',
+                )
+
+        best = searcher.best()
+        resolved_base, _ = best.resolve(leaked)
+        self.assertEqual(resolved_base, base)
+        self.assertEqual(base + best.offset_of('system'), leaked['system'])
+
+    def test_libcsearcher_rejects_empty_query(self):
+        with mock.patch.object(libc_tool.core.libcsearch, 'ensure_index_cache', return_value={'by_id': {}, 'by_symbol_suffix': {}}):
+            searcher = libc_tool.LibcSearcher(conditions={})
+            self.assertEqual(searcher.candidates(), [])
+
+    def test_libcsearcher_strict_refuses_ambiguous_match(self):
+        matches = [
+            libc_tool.LibcMatch({'id': 'a', 'path': '/x', 'version': '2.31'}, 10, []),
+            libc_tool.LibcMatch({'id': 'b', 'path': '/y', 'version': '2.31'}, 10, []),
+        ]
+        searcher = libc_tool.LibcSearcher(conditions={'puts': 0x1000})
+        with mock.patch.object(searcher, 'candidates', return_value=matches):
+            self.assertIsNone(searcher.best(strict=True))
+            self.assertIsNotNone(searcher.best())
+
     def test_resolve_source_dir_shared_by_commands(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             # feature off
