@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /tests/.tmp/
+
+# local runtime artifacts
+.gdb_history
+*.pyc
