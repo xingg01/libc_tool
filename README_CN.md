@@ -1,10 +1,28 @@
 # libc_tool
 
+[English](README.md) · **简体中文**
+
 Linux PWN 环境准备与部署工具。
 
 给一个题目 ELF，libc_tool 判断它运行时用的哪套 libc，取回这套 libc、loader 和调试符号，补全
 二进制需要的共享库，然后可以 patch 这个 ELF，或者为它生成一份 Docker 部署。匹配走本地
 [libc-database](https://github.com/niklasb/libc-database) 检出，离线可用。
+
+## 目录
+
+- [简介](#简介)
+- [功能](#功能)
+- [工作流](#工作流)
+- [依赖](#依赖)
+- [安装](#安装)
+- [快速开始](#快速开始)
+- [命令参考](#命令参考)
+- [文档](#文档)
+- [项目结构](#项目结构)
+- [开发](#开发)
+- [测试](#测试)
+- [限制](#限制)
+- [许可证](#许可证)
 
 ## 简介
 
@@ -187,8 +205,6 @@ libc-tool docker -y --generate-only ./pwn
 | [docs/library-usage.md](docs/library-usage.md) | 在 exp 脚本里使用 `LibcSearcher` 和 `LeakReader` |
 | [docs/cli-reference.md](docs/cli-reference.md) | 每条命令的参数、默认值和副作用 |
 | [docs/architecture.md](docs/architecture.md) | Python 包结构、原生 core、缓存位置 |
-
-English README: [README.md](README.md)。
 
 ## 项目结构
 

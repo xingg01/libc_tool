@@ -1,11 +1,29 @@
 # libc_tool
 
+**English** · [简体中文](README_CN.md)
+
 Linux PWN environment preparation and deployment tool.
 
 Given a challenge binary, libc_tool works out which libc it ran against, fetches that libc and its
 loader with debug symbols, resolves the shared libraries the binary needs, and can patch the ELF or
 generate a Docker deployment for it. Matching works offline against a local
 [libc-database](https://github.com/niklasb/libc-database) checkout.
+
+## Contents
+
+- [Introduction](#introduction)
+- [Features](#features)
+- [Workflow](#workflow)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [CLI Reference](#cli-reference)
+- [Documentation](#documentation)
+- [Project Structure](#project-structure)
+- [Development](#development)
+- [Testing](#testing)
+- [Limitations](#limitations)
+- [License](#license)
 
 ## Introduction
 
@@ -201,8 +219,6 @@ Full details for every flag, default, and side effect: [docs/cli-reference.md](d
 | [docs/library-usage.md](docs/library-usage.md) | using `LibcSearcher` and `LeakReader` from an exploit script |
 | [docs/cli-reference.md](docs/cli-reference.md) | every command, argument, default, and side effect |
 | [docs/architecture.md](docs/architecture.md) | Python package layout, native core, cache locations |
-
-The Chinese README is [README_CN.md](README_CN.md).
 
 ## Project Structure
 
