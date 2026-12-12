@@ -1,5 +1,7 @@
 # Runtime acquisition and dependency resolution
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc-tool download` turns a selected libc database entry into a runnable
 directory: the runtime libc, its loader, debug symbols when available, and the
 `DT_NEEDED` libraries the target ELF needs but the directory does not yet

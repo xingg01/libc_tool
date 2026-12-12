@@ -206,6 +206,8 @@ libc-tool docker -y --generate-only ./pwn
 | [docs/cli-reference.md](docs/cli-reference.md) | 每条命令的参数、默认值和副作用 |
 | [docs/architecture.md](docs/architecture.md) | Python 包结构、原生 core、缓存位置 |
 
+这些页面的中英对照索引在 [docs/README.md](docs/README.md)。
+
 ## 项目结构
 
 ```

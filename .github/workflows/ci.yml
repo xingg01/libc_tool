@@ -12,12 +12,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - name: Install mcpp
+      # GITHUB_PATH only applies to later steps, so the bootstrap and the
+      # mcpp install must not share one step.
+      - name: Install xlings
         run: |
           curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-          xlings install mcpp -y
+      - name: Install mcpp
+        run: xlings install mcpp -y
       - name: Build native core (C++23 modules)
+        working-directory: cpp
         run: mcpp build --release
       - name: Python syntax and unit tests
         env:

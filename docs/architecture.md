@@ -1,5 +1,7 @@
 # Architecture
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc_tool` is a Python package (`libctool`) plus an optional native core written in
 C++23 and built with [mcpp](https://github.com/mcpp-community/mcpp). The Python code owns
 CLI parsing, matching, downloads, patch planning and Docker generation; the native

@@ -1,5 +1,7 @@
 # Installation
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc_tool` runs on Linux, needs Python 3.9 or newer, and consumes a local
 [libc-database](https://github.com/niklasb/libc-database) checkout — no database is bundled. Two paths:
 

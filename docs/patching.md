@@ -1,5 +1,7 @@
 # Patching and restore
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc-tool patch` rewrites an ELF so it loads the runtime directory you prepared: it sets the
 interpreter to the bundled loader and points the library search path at the bundled libraries. The
 original file is backed up first, and every change is recorded so `restore` can undo it.

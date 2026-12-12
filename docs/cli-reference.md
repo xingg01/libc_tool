@@ -1,5 +1,7 @@
 # CLI reference
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc_tool` is invoked through three equivalent entry points: `libc-tool <command>`, `python3 -m libctool <command>`, and `./bin/libc_tool <command>`. All use `build_cli_parser()` in `libctool/cli.py`; running with no arguments prints the top-level help.
 
 The command token is resolved before `argparse`: an exact command name is used as is, an exact alias is expanded, any prefix matching exactly one command is accepted (`pat`, `cle`, `cor`), and a prefix matching several commands prints the matches and exits 1. Aliases are exact tokens and are never prefix-matched; only the first argument is resolved.

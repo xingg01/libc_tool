@@ -220,6 +220,8 @@ Full details for every flag, default, and side effect: [docs/cli-reference.md](d
 | [docs/cli-reference.md](docs/cli-reference.md) | every command, argument, default, and side effect |
 | [docs/architecture.md](docs/architecture.md) | Python package layout, native core, cache locations |
 
+A bilingual index of these pages lives in [docs/README.md](docs/README.md) (English page, Chinese summary).
+
 ## Project Structure
 
 ```

@@ -1,5 +1,7 @@
 # Library usage
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 The package is importable as a library, which makes it usable inside an exploit script. The
 matching path is the same one the CLI uses, so results agree with `libc-tool find`, and it stays
 offline: no network, no subprocess for the search itself.

@@ -1,5 +1,7 @@
 # Remote debugging
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc-tool docker --gdbserver` adds an in-container gdbserver and two host-side files:
 `debug.gdb` with the runtime paths already configured, and `debug.sh`, a wrapper that starts GDB
 with that script. The debug port is published on host loopback only; the challenge still listens on

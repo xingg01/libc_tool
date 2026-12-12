@@ -1,5 +1,7 @@
 # libc detection and matching
 
+[Docs index](README.md) · [English README](../README.md) · [中文 README](../README_CN.md)
+
 `libc-tool find` identifies which libc a target ELF was built against and ranks
 the matching entries of a local libc-database checkout. It never executes the
 target and never writes to it. This page describes the ELF signals it reads,

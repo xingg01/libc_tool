@@ -1,0 +1,54 @@
+name: Distro install
+
+# Runs the real installer inside each supported distribution. The unit-test job
+# in ci.yml cannot catch package-name or shell differences between distros, so
+# this matrix does: fresh container, `bash install.sh`, then the checks in
+# tests/container/container_check.sh.
+
+on:
+  push:
+    paths:
+      - install.sh
+      - libctool/**
+      - tests/container/**
+      - pyproject.toml
+      - .github/workflows/distro-install.yml
+  pull_request:
+    paths:
+      - install.sh
+      - libctool/**
+      - tests/container/**
+      - pyproject.toml
+      - .github/workflows/distro-install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ubuntu:26.04
+          - ubuntu:24.04
+          - debian:latest
+          - fedora:latest
+          - archlinux:latest
+          - kalilinux/kali-rolling
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install in ${{ matrix.image }}
+        run: bash tests/container/run_matrix.sh --jobs 1 --keep "${{ matrix.image }}"
+      - name: Show container log on failure
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for log in /tmp/libctool-matrix.*/*.log; do
+            echo "===== $log"
+            tail -n 80 "$log"
+          done
