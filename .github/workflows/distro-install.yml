@@ -41,7 +41,7 @@ jobs:
           - archlinux:latest
           - kalilinux/kali-rolling
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install in ${{ matrix.image }}
         run: bash tests/container/run_matrix.sh --jobs 1 --keep "${{ matrix.image }}"
       - name: Show container log on failure
