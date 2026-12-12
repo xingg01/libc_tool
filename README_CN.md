@@ -117,7 +117,8 @@ bash install.sh
 ```
 
 它按发行版装包，在 `~/.local/share/libc-tool/venv` 建虚拟环境，把入口软链到 `~/.local/bin`，
-再经 `https://gh-proxy.com/` 克隆 libc-database 并执行 `./get ubuntu`。这次同步的详细输出写到
+再经 `https://gh-proxy.com/` 克隆 libc-database 并执行 `./get ubuntu`。包管理器和 pip 的输出写进
+`~/.cache/libctool/install/*.log`，终端每步只显示一行进度。这次同步的详细输出写到
 `~/.cache/libctool/dbsync.log`，终端只显示进度条。
 
 常用开关：`--with-core` 构建原生 core，`--without-db` 跳过 libc-database，

@@ -41,6 +41,18 @@ Steps: package-manager detection, system packages, Python check, virtualenv, `pi
 optional core build, `libc-tool` symlink, verification (`--help`, `core-info`), optional index rebuild,
 summary. Commands run directly as root and through `sudo` otherwise; `--skip-system-deps` skips them.
 
+Downloads do not print to the terminal. Package-manager output and pip output go to
+`${XDG_CACHE_HOME:-~/.cache}/libctool/install/*.log`, and one progress line replaces them:
+
+```
+  [================      ] 69/73  94% apt install 5s
+```
+
+On a terminal the line is redrawn in place; when output is redirected (CI, `tee`), a line is printed
+every few seconds while the count changes. The total comes from what each tool can report: apt and
+pacman count packages up front with a dry run, dnf, apk and zypper expose an `N/M` counter, and pip
+has none, so its bar counts completed downloads. A failed step prints the last lines of its log.
+
 | Flag | Effect |
 | --- | --- |
 | `--with-core` | Install mcpp if missing, run `mcpp build --release`, copy `libc_tool_core` to `$PREFIX/bin` and next to the installed package. |

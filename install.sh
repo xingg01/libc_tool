@@ -89,6 +89,130 @@ run_root() {
     if [ "$ASSUME_ROOT" = 1 ]; then "$@"; else $SUDO "$@"; fi
 }
 
+# run_with_progress backgrounds its command, so the privileged variant needs a
+# function it can call by name instead of an array of words.
+run_root_argv() {
+    run_root "$@"
+}
+
+# --- progress reporting -----------------------------------------------------
+#
+# Package managers and pip print hundreds of lines while downloading. Their
+# output goes to a log file instead, and the terminal gets one progress line.
+# Each tool reports progress differently, so the poller understands three
+# shapes: an explicit "N/M" counter (dnf, apk, zypper), a count of finished
+# items against a total computed up front (apt, pacman), and pip, which has no
+# total at all.
+
+LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/libctool/install"
+PROGRESS_WIDTH=24
+
+# Build the bar for one sample. Echoes the text; the caller decides how to
+# place it (carriage return on a terminal, newline otherwise).
+progress_text() {
+    # $1 done, $2 total (0 = unknown), $3 label, $4 seconds
+    local done="$1" total="$2" label="$3" seconds="$4"
+    local -i filled percent phase span
+    local bar
+    if [ "$total" -gt 0 ]; then
+        [ "$done" -gt "$total" ] && done="$total"
+        percent=$(( done * 100 / total ))
+        filled=$(( done * PROGRESS_WIDTH / total ))
+        bar="$(printf '%*s' "$filled" '' | tr ' ' '=')$(printf '%*s' $(( PROGRESS_WIDTH - filled )) '')"
+        printf '[%s] %d/%d %3d%% %s %ss' "$bar" "$done" "$total" "$percent" "$label" "$seconds"
+    else
+        # Unknown total: a six-cell block sweeps across the bar.
+        span=$(( PROGRESS_WIDTH - 6 ))
+        phase=$(( (seconds * 3 + done) % (span * 2) ))
+        [ "$phase" -gt "$span" ] && phase=$(( span * 2 - phase ))
+        bar="$(printf '%*s' "$phase" '')======$(printf '%*s' $(( span - phase )) '')"
+        printf '[%s] %d %s %ss' "$bar" "$done" "$label" "$seconds"
+    fi
+}
+
+progress_scan() {
+    # Print "<done> <total>" for the current log contents.
+    # $1 log, $2 mode, $3 count regex, $4 total hint
+    local log="$1" mode="$2" count_re="$3" hint="$4"
+    local done=0 total=0 last
+    case "$mode" in
+        ratio-dnf)
+            last="$(grep -oE '\[[0-9]+/[0-9]+\]' "$log" 2>/dev/null | tail -n 1)"
+            ;;
+        ratio-paren)
+            last="$(grep -oE '\([0-9]+/[0-9]+\)' "$log" 2>/dev/null | tail -n 1)"
+            ;;
+        count)
+            done="$(grep -cE "$count_re" "$log" 2>/dev/null || true)"
+            total="${hint:-0}"
+            ;;
+        *)
+            done="$(wc -l < "$log" 2>/dev/null || true)"
+            ;;
+    esac
+    if [ -n "${last:-}" ]; then
+        done="$(printf '%s' "$last" | tr -dc '0-9/' | cut -d/ -f1)"
+        total="$(printf '%s' "$last" | tr -dc '0-9/' | cut -d/ -f2)"
+    fi
+    printf '%s %s' "${done:-0}" "${total:-0}"
+}
+
+run_with_progress() {
+    # run_with_progress <label> <log> <mode> <count-regex> <total-hint> -- cmd...
+    local label="$1" log="$2" mode="$3" count_re="$4" hint="$5"
+    shift 5
+    [ "${1:-}" = "--" ] && shift
+
+    mkdir -p "$(dirname "$log")" 2>/dev/null || true
+    : > "$log"
+
+    local tty=0
+    [ -t 2 ] && tty=1
+    local start=$SECONDS non_tty_last=-10 done total
+    local last_done=-1
+
+    "$@" >>"$log" 2>&1 &
+    local pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        read -r done total <<<"$(progress_scan "$log" "$mode" "$count_re" "$hint")"
+        if [ "$tty" = 1 ]; then
+            printf '\r%s' "$(progress_text "$done" "$total" "$label" "$(( SECONDS - start ))")"
+        else
+            # No carriage returns in a log file: emit a line every few seconds
+            # or when the count moves, whichever comes later.
+            if [ "$done" != "$last_done" ] && [ $(( SECONDS - non_tty_last )) -ge 5 ]; then
+                printf '  %s\n' "$(progress_text "$done" "$total" "$label" "$(( SECONDS - start ))")"
+                non_tty_last=$SECONDS
+                last_done=$done
+            fi
+        fi
+        sleep 0.3
+    done
+    wait "$pid"
+    local rc=$?
+
+    read -r done total <<<"$(progress_scan "$log" "$mode" "$count_re" "$hint")"
+    [ "$rc" -eq 0 ] && [ "$total" -gt 0 ] && done="$total"
+    local final
+    final="$(progress_text "$done" "$total" "$label" "$(( SECONDS - start ))")"
+    if [ "$tty" = 1 ]; then
+        printf '\r%s\n' "$final"
+    elif [ "$done" != "$last_done" ]; then
+        # In a log file the elapsed seconds change on every poll, so compare
+        # the counter instead: if the last printed line already showed this
+        # count, printing again only adds noise.
+        printf '  %s\n' "$final"
+    fi
+
+    if [ "$rc" -ne 0 ]; then
+        printf '\033[1;31m[-]\033[0m %s failed (exit %d); last lines of %s:\n' \
+            "$label" "$rc" "$log" >&2
+        tail -n 25 "$log" >&2 || true
+        return "$rc"
+    fi
+    return 0
+}
+
 detect_pm() {
     PM=unknown
     DISTRO_ID=unknown
@@ -121,18 +245,33 @@ install_system_deps() {
         [ "$WITH_CORE" = 1 ] || db_extra+=(git)
     fi
     log "安装系统依赖..."
+    # The package managers print every download; capture that in a log and show
+    # a progress line instead. Sudo is primed first so no password prompt can
+    # appear inside a redirected background job.
+    [ -n "$SUDO" ] && $SUDO -v >/dev/null 2>&1 || true
+    local log="$LOG_DIR/system-deps.log"
     case "$PM" in
         apt)
             local extra=(python3 python3-venv python3-pip)
             [ "$WITH_CORE" = 1 ] && extra+=(gcc g++ make)
-            run_root apt-get update
-            DEBIAN_FRONTEND=noninteractive run_root apt-get install -y --no-install-recommends \
+            run_with_progress "apt update" "$LOG_DIR/apt-update.log" count '^(Get|Hit):' '' -- \
+                run_root_argv apt-get update
+            # apt prints one "Get:" line per downloaded package; the count of
+            # packages to install gives the total.
+            local total
+            total="$(apt-get -s install -y --no-install-recommends \
+                "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"} 2>/dev/null \
+                | grep -c '^Inst ' || true)"
+            run_with_progress "apt install" "$log" count '^Get:' "${total:-0}" -- \
+                run_root_argv env DEBIAN_FRONTEND=noninteractive \
+                apt-get install -y --no-install-recommends \
                 "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
             ;;
         dnf)
             local extra=(python3 python3-pip)
             [ "$WITH_CORE" = 1 ] && extra+=(gcc gcc-c++ make)
-            run_root dnf install -y "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
+            run_with_progress "dnf install" "$log" ratio-dnf '' '' -- \
+                run_root_argv dnf install -y "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
             ;;
         pacman)
             # -Sy (not -Syu): the container/rootfs is disposable and a full
@@ -145,18 +284,29 @@ install_system_deps() {
             fi
             local extra=(python python-pip)
             [ "$WITH_CORE" = 1 ] && extra+=(gcc make)
-            run_root pacman -Sy --noconfirm --disable-download-timeout --needed \
+            # Sync first: -Sp cannot report package URLs before the databases
+            # exist, which would leave the install bar without a total.
+            run_with_progress "pacman sync" "$LOG_DIR/pacman-sync.log" count 'downloading' '' -- \
+                run_root_argv pacman -Sy --noconfirm --disable-download-timeout
+            local total
+            total="$(pacman -Sp --print-format '%n' --needed \
+                "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"} 2>/dev/null \
+                | wc -l || true)"
+            run_with_progress "pacman install" "$log" count 'downloading \.\.\.' "${total:-0}" -- \
+                run_root_argv pacman -S --noconfirm --disable-download-timeout --needed \
                 "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
             ;;
         zypper)
             local extra=(python3 python3-pip)
             [ "$WITH_CORE" = 1 ] && extra+=(gcc gcc-c++ make)
-            run_root zypper --non-interactive install "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
+            run_with_progress "zypper install" "$log" ratio-paren '' '' -- \
+                run_root_argv zypper --non-interactive install "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
             ;;
         apk)
             local extra=(python3 py3-pip)
             [ "$WITH_CORE" = 1 ] && extra+=(gcc g++ make musl-dev)
-            run_root apk add --no-cache "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
+            run_with_progress "apk add" "$log" ratio-paren '' '' -- \
+                run_root_argv apk add --no-cache "${base[@]}" "${extra[@]}" ${db_extra[@]+"${db_extra[@]}"}
             ;;
     esac
     ok "系统依赖就绪"
@@ -194,15 +344,23 @@ install_package() {
     local target="$SRC_DIR"
     if [ "$WITH_ZSTD" = 1 ]; then target="${SRC_DIR}[zstd]"; fi
     log "pip install $target"
-    local pip_args=(--no-input --disable-pip-version-check)
+    local pip_args=(--no-input --disable-pip-version-check --progress-bar off)
     if [ "$USE_VENV" = 0 ]; then
         # PEP 668 distros refuse a system install without this.
         pip_args+=(--break-system-packages)
     fi
-    if ! "$PYTHON" -m pip install "${pip_args[@]}" "$target"; then
+    # pip has no package total up front, so the bar counts finished downloads.
+    local log="$LOG_DIR/pip-install.log"
+    if ! run_with_progress "pip install" "$log" count \
+            '^(Downloading|Using cached|Collecting) ' '' -- \
+            "$PYTHON" -m pip install "${pip_args[@]}" "$target"; then
         if [ "$WITH_ZSTD" = 1 ]; then
             warn "带 zstd 额外依赖的安装失败，改用不带额外依赖重试"
-            "$PYTHON" -m pip install "${pip_args[@]}" "$SRC_DIR"
+            if ! run_with_progress "pip install (retry)" "$LOG_DIR/pip-install-retry.log" count \
+                    '^(Downloading|Using cached|Collecting) ' '' -- \
+                    "$PYTHON" -m pip install "${pip_args[@]}" "$SRC_DIR"; then
+                die "pip install 失败"
+            fi
         else
             die "pip install 失败"
         fi

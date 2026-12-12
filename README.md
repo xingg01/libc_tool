@@ -125,7 +125,9 @@ bash install.sh
 
 It installs packages for the detected distribution, creates a virtualenv at
 `~/.local/share/libc-tool/venv`, links the entry point into `~/.local/bin`, and clones
-libc-database through `https://gh-proxy.com/` before running `./get ubuntu`. That sync writes its
+libc-database through `https://gh-proxy.com/` before running `./get ubuntu`. Package-manager and
+pip output is written to `~/.cache/libctool/install/*.log`; the terminal shows one progress line
+per step. That sync writes its
 own verbose output to `~/.cache/libctool/dbsync.log` and shows a progress bar instead.
 
 Useful flags: `--with-core` builds the native core, `--without-db` skips libc-database,
